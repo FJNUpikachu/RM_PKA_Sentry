@@ -1,0 +1,85 @@
+/**:
+  ros__parameters:
+    debug: true
+    target_frame: gimbal_odom
+
+    ekf:
+      sigma2_q_x: 0.1
+      sigma2_q_y: 0.1
+      sigma2_q_z: 0.1
+      sigma2_q_yaw: 1.0
+      sigma2_q_r: 98.0
+
+      r_x: 0.0005
+      r_y: 0.0005
+      r_z: 0.0005
+      r_yaw: 0.0060
+
+    # 速度限幅（Velocity Clamp）
+    # tracker 从 LOST 重新识别后，前 frames 帧内对 EKF update() 输出的速度分量做硬限幅，
+    # 防止初始化瞬间因坐标系切换抖动/tf2时间戳误差产生异常速度冲量导致云台抽风。
+    # 限幅只作用于 matched 后的 update() 输出，不影响 predict()；
+    # handleArmorJump 不重置计数器，不会误触发。
+    vel_clamp:
+      enable: true            # 是否启用速度限幅（总开关）
+      frames: 100             # 限幅持续帧数
+      linear_max: 0.0001      # 线速度上限 (m/s)
+      yaw_max: 0.0001         # 角速度上限 (rad/s)，覆盖正常陀螺转速，仅截断异常冲量
+
+    tracker:
+      tracking_thres: 2
+      lost_time_thres: 1.3
+
+    solver:
+      min_switching_v_yaw: 10.0
+      max_tracking_v_yaw: 60.0   # 转速(rad/s)大于此值时切换到瞄准中心模式（内部状态机）
+      side_angle: 16.5
+      bullet_speed: 23.0
+      compensator_type: "ideal"
+      gravity: 9.82
+      resistance: 0.092
+      iteration_times: 20        # 弹道补偿迭代次数
+
+      # ["距离下限 距离上限 高度下限 高度上限 pitch补偿(deg) yaw补偿(deg)"]
+      angle_offset: [
+        "1.0 8.0 -10000.0 1000.0 0.0 1.2",
+      ]
+
+      # -------------------------------------------------------
+      # 距离分段模式（替代原 max_armor_distance）
+      # 根据目标整车中心距离分为三段：
+      #
+      # 区间 ①：[0, zone1_max_dis)
+      #   → 瞄准装甲板（TRACKING_ARMOR / TRACKING_CENTER 内部状态机正常运行）
+      #   → 目标转速超过 max_tracking_v_yaw 时内部切换到瞄准中心（不是 center_mode）
+      #   → 使用 zone1 的独立参数集
+      #
+      # 区间 ②：[zone1_max_dis, zone2_max_dis)
+      #   → 强制进入 center_mode，瞄准整车中心
+      #   → 使用 zone2 的独立参数集
+      #   → center_yaw 控制开火 yaw 误差阈值
+      #
+      # 区间 ③：[zone2_max_dis, +∞)
+      #   → 不瞄准任何目标，不发布任何 cmd_gimbal
+      # -------------------------------------------------------
+      zone1_max_dis: 3.5       # 区间① / ②的分界距离 (m)
+      zone2_max_dis: 6.5       # 区间② / ③的分界距离 (m)；超出此距离不发布指令
+
+      # 区间①（近距离，瞄准装甲板）独立参数
+      zone1:
+        max_match_distance: 99999.0
+        max_match_yaw_diff: 0.7
+        prediction_delay: 0.0
+        controller_delay: 0.0
+        shooting_range_height: 0.135
+        shooting_range_width: 0.135
+
+      # 区间②（中距离，center_mode）独立参数
+      zone2:
+        max_match_distance: 99999.0
+        max_match_yaw_diff: 0.7
+        prediction_delay: 0.0
+        controller_delay: 0.0
+        shooting_range_height: 0.135
+        shooting_range_width: 0.135
+        center_yaw: 0.215      # 云台 yaw 与目标 yaw 误差上限 (rad)，超出后不开火
