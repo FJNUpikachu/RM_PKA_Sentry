@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="442" viewBox="0 0 800 442" role="img" aria-labelledby="title description">
+<title id="title">导航整体框架</title>
+<desc id="description">传感器数据经过 Point-LIO，生成定位和感知数据。RViz 的目标由 Nav2 行为树调度，经规划、控制和速度处理后到达底盘。</desc>
+<defs>
+  <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+    <path d="M 0 0 L 10 5 L 0 10 z" fill="#536781"/>
+  </marker>
+</defs>
+<style>
+  text { font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; text-anchor: middle; }
+  .box-title { font-size: 21px; font-weight: 700; }
+  .detail { font-size: 17px; fill: #344b67; }
+  .label { font-size: 19px; font-weight: 700; fill: #304760; }
+</style>
+<rect x="1" y="1" width="798" height="440" rx="18" fill="#f7faff" stroke="#c9d5e5"/>
+<polyline points="206,101 206,120" fill="none" stroke="#536781" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<polyline points="206,165 206,204" fill="none" stroke="#536781" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<polyline points="67,143 25,143 25,341 40,341" fill="none" stroke="#536781" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<polyline points="594,101 594,120" fill="none" stroke="#536781" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<polyline points="594,165 594,184" fill="none" stroke="#536781" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<polyline points="594,229 594,248" fill="none" stroke="#536781" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<polyline points="594,293 594,312" fill="none" stroke="#536781" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<polyline points="594,357 594,376" fill="none" stroke="#536781" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<text x="206" y="38" class="label">传感器数据</text>
+<text x="594" y="38" class="label">导航任务</text>
+<rect x="67" y="56" width="278" height="45" rx="12" fill="#eaf3ff" stroke="#a0bfee" stroke-width="1.3"/>
+<text x="206.0" y="84.5" class="box-title" fill="#153e79">雷达 + IMU</text>
+<rect x="67" y="120" width="278" height="45" rx="12" fill="#eaf3ff" stroke="#a0bfee" stroke-width="1.3"/>
+<text x="206.0" y="148.5" class="box-title" fill="#153e79">Point-LIO</text>
+<rect x="40" y="204" width="335" height="68" rx="12" fill="#eaf3ff" stroke="#a0bfee" stroke-width="1.3"/>
+<text x="207.5" y="235.0" class="box-title" fill="#153e79">定位</text>
+<text x="207.5" y="259.0" class="detail">输出当前位姿</text>
+<rect x="40" y="307" width="335" height="68" rx="12" fill="#e7f6ef" stroke="#91c8ae" stroke-width="1.3"/>
+<text x="207.5" y="338.0" class="box-title" fill="#135844">地形分析与代价地图</text>
+<text x="207.5" y="362.0" class="detail">描述可通行区域</text>
+<rect x="455" y="56" width="278" height="45" rx="12" fill="#f2ecff" stroke="#bfade8" stroke-width="1.3"/>
+<text x="594.0" y="84.5" class="box-title" fill="#503380">RViz 目标点</text>
+<rect x="455" y="120" width="278" height="45" rx="12" fill="#f2ecff" stroke="#bfade8" stroke-width="1.3"/>
+<text x="594.0" y="148.5" class="box-title" fill="#503380">Nav2 行为树</text>
+<rect x="455" y="184" width="278" height="45" rx="12" fill="#e7f6ef" stroke="#91c8ae" stroke-width="1.3"/>
+<text x="594.0" y="212.5" class="box-title" fill="#135844">全局规划</text>
+<rect x="455" y="248" width="278" height="45" rx="12" fill="#e7f6ef" stroke="#91c8ae" stroke-width="1.3"/>
+<text x="594.0" y="276.5" class="box-title" fill="#135844">路径跟踪</text>
+<rect x="455" y="312" width="278" height="45" rx="12" fill="#fff2de" stroke="#e4bc7c" stroke-width="1.3"/>
+<text x="594.0" y="340.5" class="box-title" fill="#733e0d">速度平滑与坐标转换</text>
+<rect x="455" y="376" width="278" height="45" rx="12" fill="#fff2de" stroke="#e4bc7c" stroke-width="1.3"/>
+<text x="594.0" y="404.5" class="box-title" fill="#733e0d">底盘</text>
+<text x="206" y="410" class="detail">位姿和代价地图供 Nav2 规划与控制使用</text>
+</svg>
