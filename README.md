@@ -428,8 +428,8 @@ ros2 run rqt_tf_tree rqt_tf_tree
 ```bash
 git clone https://github.com/FJNUpikachu/RM_PKA_Sentry.git
 git add .
-git commit -m "启动！"
-git push origin main
+git commit -m "更新了一些看代码的文档"
+git push origin 2027
 ```
 ```bash
 git checkout -b instability
