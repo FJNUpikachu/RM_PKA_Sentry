@@ -8,9 +8,15 @@
         <RateController hz="3.0">
           <RecoveryNode name="ComputePathToPose"
                         number_of_retries="1">
-            <ComputePathToPose goal="{goal}"
-                               path="{path}"
-                               planner_id="GridBased"/>
+            <Sequence>
+              <ComputePathToPose goal="{goal}"
+                                 path="{raw_path}"
+                                 planner_id="SmacHybrid"/>
+              <SmoothPath unsmoothed_path="{raw_path}"
+                          smoothed_path="{path}"
+                          check_for_collisions="true"
+                          smoother_id="minco_smoother"/>
+            </Sequence>
             <ClearEntireCostmap name="ClearGlobalCostmap-Context"
                                 service_name="global_costmap/clear_entirely_global_costmap"/>
           </RecoveryNode>
@@ -18,7 +24,7 @@
         <RecoveryNode name="FollowPath"
                       number_of_retries="10">
           <FollowPath path="{path}"
-                      controller_id="FollowPath"/>
+                      controller_id="HeroMpc"/>
           <ClearEntireCostmap name="ClearLocalCostmap-Context"
                               service_name="local_costmap/clear_entirely_local_costmap"/>
         </RecoveryNode>

@@ -12,9 +12,15 @@
               <RemovePassedGoals input_goals="{goals}"
                                  output_goals="{goals}"
                                  radius="0.7"/>
-              <ComputePathThroughPoses goals="{goals}"
-                                       path="{path}"
-                                       planner_id="GridBased"/>
+              <Sequence>
+                <ComputePathThroughPoses goals="{goals}"
+                                         path="{raw_path}"
+                                         planner_id="SmacHybrid"/>
+                <SmoothPath unsmoothed_path="{raw_path}"
+                            smoothed_path="{path}"
+                            check_for_collisions="true"
+                            smoother_id="minco_smoother"/>
+              </Sequence>
             </ReactiveSequence>
             <ClearEntireCostmap name="ClearGlobalCostmap-Context"
                                 service_name="global_costmap/clear_entirely_global_costmap"/>
@@ -23,7 +29,7 @@
         <RecoveryNode name="FollowPath"
                       number_of_retries="10">
           <FollowPath path="{path}"
-                      controller_id="FollowPath"/>
+                      controller_id="HeroMpc"/>
           <ClearEntireCostmap name="ClearLocalCostmap-Context"
                               service_name="local_costmap/clear_entirely_local_costmap"/>
         </RecoveryNode>
