@@ -17,7 +17,7 @@
 │
 ├── rm_hardware_driver
 │   │
-│   ├── rm_camera_driver (相机驱动)（大华新相机包）
+│   ├── rm_dahua_camera_driver (大华相机驱动)
 │   │
 │   ├── rm_hik_camera_driver (相机驱动)（新相机包）
 │   │
@@ -448,38 +448,58 @@ ros2 topic echo /nav_waypoint_id
 
 # RM 哨兵导航 —— 使用说明
 
-本工作区（`202610_Provincial_Competition`）里**所有与导航、导航仿真相关的包都放在 `src/rm_sentry_nav/` 下**，
-其他目录（`rm_auto_aim/`、`rm_hardware_driver/`、`rm_utils/`、`rm_interfaces/` …）属于自瞄/硬件/公共库，与导航启动无关。
+导航算法和导航 bringup 位于 `src/rm_sentry_nav/`，当前 Gazebo Classic 仿真链位于
+`src/sentry_gazebo_2027/`。视觉入口 `src/rm_bringup/`、自瞄组件、硬件驱动和公共消息由
+`build_vision.sh` 使用。
+
+当前默认规划与控制链为
+`small_point_lio → ThetaStarPlanner → pb_minco_smoother → hero_mpc_controller → fake_vel_transform → cmd_vel`。
+
+```mermaid
+flowchart LR
+    A[small_point_lio] --> B[nav2_theta_star_planner/ThetaStarPlanner]
+    B --> C[pb_minco_smoother]
+    C --> D[hero_mpc_controller]
+    D --> E[fake_vel_transform]
+    E --> F[cmd_vel]
+```
+
+图表示当前两套 `nav2_params.yaml` 中注册的默认组件。`odometry`、`map → odom → base_link_fake`
+等话题和 TF 的实际发布者、命名空间与频率仍需在仿真和实车上实测确认。
 
 ```
 src/
-├── rm_sentry_nav/                 # ★ 导航 + 导航仿真（本说明涉及的全部内容）
-│   ├── pb2025_nav_bringup/        #   启动文件与参数（仿真/实车两套 config、map、pcd、rviz）
-│   ├── rmu_gazebo_simulator/      #   仿真器（Ignition Gazebo 世界 + 机器人 spawn）
-│   ├── pb2025_robot_description/  #   机器人 URDF/SDF（仿真模型来源）
-│   ├── rmoss_interfaces/          #   仿真相关消息
-│   ├── rmoss_core/                #   rmoss_base / rmoss_cam / rmoss_util …
-│   ├── rmoss_gazebo/              #   rmoss_gz_base / rmoss_gz_bridge / rmoss_gz_plugins …
-│   ├── rmoss_gz_resources/        #   场地/模块模型资源
-│   ├── sdformat_tools/            #   SDF ↔ URDF 工具
-│   ├── point_lio/                 #   激光里程计
+├── rm_sentry_nav/                 # 导航算法与导航 bringup
+│   ├── pb2025_nav_bringup/        #   仿真/实车 launch、参数、地图、PCD 与 RViz
+│   ├── small_point_lio/           #   默认导航定位（雷达 + IMU）
 │   ├── small_gicp_relocalization/ #   先验点云重定位
 │   ├── loam_interface/            #   lidar_odom → odom 坐标变换
 │   ├── sensor_scan_generation/    #   发布 odometry 与 odom→chassis
 │   ├── terrain_analysis/          #   近处地形分析（terrain_map）
 │   ├── terrain_analysis_ext/      #   远处地形分析（terrain_map_ext）
-│   ├── fake_vel_transform/        #   虚拟 gimbal_yaw_fake 坐标系
-│   ├── pb_omni_pid_pursuit_controller/  # 路径跟踪控制器
+│   ├── fake_vel_transform/        #   虚拟 base_link_fake 坐标系
+│   ├── hero_mpc_controller/       # HERO MPC 路径跟踪控制器
+│   ├── pb_minco_smoother/         # MINCO 轨迹平滑器
+│   ├── interfaces/                # MINCO 与导航输出消息
 │   ├── pb_nav2_plugins/           #   自定义 costmap 层 / behavior
 │   ├── rm_behavior_tree/          #   行为树插件
 │   ├── BehaviorTree.ROS2/         #   behaviortree_ros2 / btcpp_ros2_interfaces
 │   ├── pointcloud_to_laserscan/   #   点云转 LaserScan（SLAM 模式用）
-│   ├── goal_approach_controller/  #   接近目标点控制器
 │   ├── pb_teleop_twist_joy/       #   手柄遥控
-│   ├── livox_ros_driver2/         #   实车 Livox 雷达驱动
-│   ├── ign_sim_pointcloud_tool/   #   仿真点云 → velodyne 格式（给 point_lio）
-│   └── pb2025_sentry_nav/         #   功能包描述
-└── rm_auto_aim/ rm_bringup/ rm_hardware_driver/ rm_interfaces/ rm_robot_description/ rm_utils/ rm_upstart/
+│   └── livox_ros_driver2/         #   实车 Livox 雷达驱动
+├── sentry_gazebo_2027/
+│   ├── m_bot/mbot_gazebo/         #   Gazebo Classic 仿真入口
+│   ├── m_bot/mbot_description/    #   mbot SDF、URDF 与 xacro
+│   ├── m_bot/mbot_gazebo_plugins/ #   麦克纳姆底盘插件
+│   ├── velodyne_simulator/velodyne_gazebo_plugins/
+│   ├── sentry_gazebo/             #   当前世界、地图配置和场地模型资源
+│   └── resource/                  #   run_sim.sh 加载的模型、世界与 gazebo_maps.yaml
+├── rm_bringup/                    # 视觉、自瞄与串口入口
+├── rm_auto_aim/                   # armor_detector 与 armor_solver
+├── rm_hardware_driver/            # 相机与串口驱动
+├── rm_interfaces/                 # 公共消息与服务
+├── rm_robot_description/          # 视觉云台机器人描述
+└── rm_utils/ rm_upstart/
 ```
 
 ---
@@ -491,7 +511,7 @@ src/
 bash build_vision.sh
 
 # 方式 B：只编译、不启动任何节点（导航开发常用）
-cd ~/202610_Provincial_Competition
+cd /home/whiteink/RM_PKA_Sentry_2027
 source /opt/ros/humble/setup.bash
 colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release --parallel-workers 2
 ```
@@ -508,9 +528,8 @@ colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release --paralle
 ### 2.1 仿真 + 导航（最常用）
 
 ```bash
-# 终端 1：启动 Gazebo 仿真世界（脚本会自动让仿真开始步进）
+# 终端 1：启动 Gazebo Classic、场地和 mbot
 LIBGL_ALWAYS_SOFTWARE=1 bash run_sim.sh
-#   等到出现： [run_sim] 已自动开始仿真（等价于点 Gazebo 左下角橙红色「启动」按钮）
 
 # 终端 2：启动导航栈
 bash sim_nav.sh
@@ -519,15 +538,15 @@ bash sim_nav.sh
 **先确认仿真数据在流**（终端 2 里执行，没有数据就先别起导航）：
 
 ```bash
-ros2 topic hz /red_standard_robot1/livox/lidar     # ≈20 Hz
-ros2 topic hz /red_standard_robot1/livox/imu       # ≈200 Hz
+ros2 topic hz /mbot/velodyne_points
+ros2 topic hz /mbot/imu/data
 ```
 
-导航起来后（`point_lio` 需要几秒收 IMU 完成初始化）再验证：
+导航起来后（`small_point_lio` 需要几秒收 IMU 完成初始化）再验证：
 
 ```bash
 ros2 topic hz /red_standard_robot1/odometry        # 有数据 ⇒ TF 链通
-ros2 run tf2_ros tf2_echo odom gimbal_yaw_fake     # 能打印变换
+ros2 run tf2_ros tf2_echo odom base_footprint      # 能打印变换
 ```
 
 然后即可在 rviz 里用 `Nav2 Goal` 发目标点。
@@ -536,48 +555,41 @@ ros2 run tf2_ros tf2_echo odom gimbal_yaw_fake     # 能打印变换
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `NAV_WORLD` | `rmuc_2025` | 世界名，同时决定地图与先验点云文件名 |
-| `NAV_SLAM` | `False` | 是否启动 SLAM（建图） |
+| `NAV_WORLD` | `gazebo_maps.yaml` 的 `active_map` | 同时决定 Gazebo 场地与导航地图文件名 |
+| `NAV_SIM_GUI` | `true` | 是否启动 `gzclient` |
+| `NAV_USE_RVIZ` | `true` | 是否启动 RViz |
+| `NAV_RELOCALIZATION` | `false` | 是否启用 GICP 先验点云重定位 |
 
 ```bash
 NAV_WORLD=rmul_2025 bash sim_nav.sh        # 换成 rmul_2025 世界
 ```
 
-### 2.2 仿真 + 建图（SLAM）
+### 2.2 多机仿真
+
+当前 `run_sim.sh` 和 `mbot_gazebo` 入口只生成一台 mbot，`sim_nav.sh` 也只启动一套导航。
+`rm_multi_sentry_simulation_launch.py` 保留为实验性导航入口，当前 Classic 仿真前端尚未接入多机生成。
+
+### 2.3 仿真建图
+
+从工作区根目录运行 `bash sim_mapping.sh`。脚本启动 Gazebo Classic，等待 `/clock`、`/mbot/imu/data` 和 `/mbot/velodyne_points` 有数据后启动建图和 RViz。可用 `NAV_WORLD=rmuc_2025 bash sim_mapping.sh` 指定地图。已有一套 Gazebo 仿真时，可在另一个终端用相同的 `NAV_WORLD` 执行 `NAV_MAPPING=true bash sim_nav.sh`，并用 `NAV_MAPPING_PCD_FILE` 指定 PCD 绝对输出路径。
+
+在 RViz 确认 `map` 在更新后，在另一个 WSL 终端运行键盘遥控：
 
 ```bash
-# 终端 1
-bash run_sim.sh
-
-# 终端 2：开启 slam_toolbox
-NAV_SLAM=True bash sim_nav.sh
-
-# 保存栅格地图（在跑完之后）
-ros2 run nav2_map_server map_saver_cli -f <地图名> --ros-args -r __ns:=/red_standard_robot1
-# 保存到 src/rm_sentry_nav/pb2025_nav_bringup/map/simulation/<地图名>.{pgm,yaml}
+bash sim_teleop.sh
 ```
 
-### 2.3 多机仿真
+用 `W/S` 前后移动，`A/D` 左右横移，`Q/E` 左右转向，空格停车。详见 [Gazebo 仿真驾驶与地图导入](docs/Gazebo仿真驾驶与地图导入.md#2-用键盘开车)。
 
-需要 `gz_world.yaml` 里对应的世界配置了多台机器人（例如 `rmul_2024` 有两台）。
-
-```bash
-# 终端 1
-bash run_sim.sh
-
-# 终端 2
-ros2 launch pb2025_nav_bringup rm_multi_sentry_simulation_launch.py \
-  world:=rmul_2024 \
-  robots:="red_standard_robot1={x: 0.0, y: 0.0, yaw: 0.0}; blue_standard_robot1={x: 5.6, y: 1.4, yaw: 3.14};"
-```
+完成采集后，停车并保持仿真运行。在另一个已加载 ROS 和工作区环境的终端执行 `sim_mapping.sh` 打印的两条保存命令。二维地图生成 `map.yaml` 和 `map.pgm`，`map_save` 服务请求另存累计点云 `map.pcd`。三个文件均位于 `log/sim_mapping/<时间戳>-<随机后缀>/`。PCD 在后台写入，以 `save pcd success` 日志和实际文件为准。确认两个保存操作均完成后，再 Ctrl+C 退出。
 
 ### 2.4 直接调 launch（不用脚本）
 
 脚本只是薄封装，等价命令如下：
 
 ```bash
-bash run_sim.sh   ≡  ros2 launch rmu_gazebo_simulator bringup_sim.launch.py
-bash sim_nav.sh   ≡  ros2 launch pb2025_nav_bringup rm_sentry_simulation_launch.py world:=rmuc_2025 slam:=False
+bash run_sim.sh   ≡  ros2 launch mbot_gazebo mbot_3d_lidar_gazebo.launch.py map_name:=<gazebo_maps.yaml active_map>
+bash sim_nav.sh   ≡  ros2 launch pb2025_nav_bringup rm_sentry_simulation_launch.py world:=<同名地图> mapping:=false
 ```
 
 ---
@@ -590,7 +602,7 @@ bash sim_nav.sh   ≡  ros2 launch pb2025_nav_bringup rm_sentry_simulation_launc
 >   原因：云台/底盘 TF 由**下位机经串口上报**（`rm_serial_driver` 的 `tf_broadcaster`），
 >   而该节点只在 `rm_bringup` 里启动（导航 launch 里的 serial 节点被注释掉了）；导航下发 `cmd_vel` 也走串口。
 > - **实车建图（`build_mapping.sh`）**：**不需要**。`slam_launch.py` 只跑
->   `point_lio` + `pointcloud_to_laserscan` + `slam_toolbox`，不依赖云台 TF。
+>   `small_point_lio` + `pointcloud_to_laserscan` + `slam_toolbox`，不依赖云台 TF。
 >   只有想用 `cmd_vel` 遥控底盘时才需要另起自瞄套件（用遥控器/手推则不必）。
 >
 > ```bash
@@ -604,38 +616,55 @@ bash sim_nav.sh   ≡  ros2 launch pb2025_nav_bringup rm_sentry_simulation_launc
 >
 > 数据流与细节见 **3.4 节**。
 
-实车用 `rm_sentry_reality_launch.py`（`use_sim_time=False`、`use_robot_state_pub=True`）。
+实车用 `rm_sentry_reality_launch.py`（`use_sim_time=False`）。入口无条件启动
+`robot_state_publisher` 发布导航机器人描述，底盘与云台动态 TF 由 `rm_serial_driver` 提供。
 
 ### 3.1 建图
 
 ```bash
 bash build_mapping.sh
 #   ≡ ros2 launch pb2025_nav_bringup rm_sentry_reality_launch.py \
-#       world:=rmul_2026 slam:=True use_composition:=False \
-#       use_robot_state_pub:=True use_respawn:=True style:=RMUL33333
+#       world:=rmul_2026 mapping:=true use_composition:=False \
+#       use_respawn:=True style:=RMUL33333
 
 # 建图过程中（★ 不要先 Ctrl-C），另开一个终端保存地图：
 #   注意：实车 launch 的 namespace 默认为空，所以这里【不需要】 -r __ns:=/red_standard_robot1
-ros2 run nav2_map_server map_saver_cli -f src/rm_sentry_nav/pb2025_nav_bringup/map/reality/lab2
+ros2 run nav2_map_server map_saver_cli -f src/rm_sentry_nav/pb2025_nav_bringup/map/reality/rmul_2026
+
+# 先验 PCD 由 small_point_lio 保存。必须在建图进程退出前调用：
+ros2 service call /small_point_lio/map_save std_srvs/srv/Trigger
 ```
 
 > - 保存地图**必须在 SLAM 还在运行时**执行：`/map` 是 `slam_toolbox` 发布的，建图终端 Ctrl-C 之后就没了。
+> - `small_point_lio` 会把累计点云写到 `pb2025_nav_bringup/pcd/reality/<world>.pcd`，供后续重定位使用。
 > - 会生成 `<地图名>.pgm` 与 `<地图名>.yaml` 两个文件，之后实车导航用 `NAV_WORLD=<地图名> bash build_nav.sh` 加载。
 > - 实车建图**不需要**启动自瞄（原因与串口注意事项见 3.4 节）。
 
 ### 3.2 导航
 
+`rm_sentry_reality_launch.py` 在默认 `relocalization:=false` 时用
+`initial_map_x/y/yaw` 启动静态 `map → odom`。`localization_launch.py` 不提供有限数值默认值，
+所以实车导航必须在 `build_nav.sh` 之前设置三个环境变量。
+
 ```bash
+# 以下仅表示有限数值格式；运行前替换为地图中实测的初始位姿
+NAV_WORLD=lab2 \
+NAV_INITIAL_MAP_X=0.0 \
+NAV_INITIAL_MAP_Y=0.0 \
+NAV_INITIAL_MAP_YAW=0.0 \
 bash build_nav.sh
-#   ≡ ... rm_sentry_reality_launch.py world:=rmul_2026 slam:=False ...
+# ≡ ... rm_sentry_reality_launch.py world:=lab2 mapping:=false ...
 ```
 
-**可覆盖的环境变量**（`build_nav.sh` / `build_mapping.sh`）：
+**可覆盖的环境变量**：
 
-| 变量 | 默认 | 说明 |
+| 脚本或变量 | 默认 | 说明 |
 |---|---|---|
-| `NAV_WORLD` | `rmul_2026` | 地图/点云名字（实车按名字找 `map/reality/` 与 `pcd/reality/`） |
-| `NAV_STYLE` | `RMUL33333` | 启动风格参数，透传给 launch 的 `style` |
+| `build_nav.sh` 的 `NAV_WORLD` | `lab2` | 实车导航地图与先验点云名称 |
+| `build_nav.sh` 的 `NAV_STYLE` | `lab2` | 实车导航 `style` 参数 |
+| `build_mapping.sh` 的 `NAV_WORLD` | `rmul_2026` | 实车建图保存名称 |
+| `build_mapping.sh` 的 `NAV_STYLE` | `RMUL33333` | 实车建图 `style` 参数 |
+| `NAV_INITIAL_MAP_X/Y/YAW` | 空 | 非重定位实车导航必须提供有限数值，对应地图初始位姿 |
 
 ### 3.3 只跑视觉（不含导航）
 
@@ -651,19 +680,18 @@ bash build_vision.sh          # 编译完成后会 ros2 launch rm_bringup bringu
 |---|---|---|
 | 启动方式 | `build_mapping.sh` / `build_nav.sh` | `bash build_vision.sh`（末尾 `ros2 launch rm_bringup bringup.launch.py`） |
 | 传感器 | Livox mid360（`livox_ros_driver2`，**导航 launch 自带**） | 工业相机（`rm_hik/rm_dahua_camera_driver`） |
-| 主要节点 | `point_lio` → `loam_interface` → `slam_toolbox` / Nav2 | `armor_detector` → `armor_solver` |
-| TF 来源 | `rm_sentry_reality_launch.py` 内置的两个 `robot_state_publisher` + `sensor_scan_generation` | 同上 |
+| 主要节点 | `small_point_lio` → ThetaStar → MINCO → HERO MPC | `armor_detector` → `armor_solver` |
+| TF 来源 | `rm_sentry_reality_launch.py` 内置的导航 `robot_state_publisher` + `sensor_scan_generation` | 同上 |
 
-建图只依赖：雷达点云 → `point_lio` 里程计 → `slam_toolbox`，与相机/自瞄完全无关，所以单独跑
+建图只依赖：雷达点云 → `small_point_lio` 里程计 → `slam_toolbox`，与相机/自瞄完全无关，所以单独跑
 `bash build_mapping.sh` 就够了。
 
-⚠️ **注意串口冲突**：`rm_sentry_reality_launch.py` 与 `rm_bringu作电脑上重连一次 192.168.43.54:4000，然后在 PC 上看结果：p/bringup.launch.py` **各自都会启动
-`rm_serial_driver`**，两个进程同时打开同一个 `/dev/ttyUSB*` 会失败。所以建图/导航期间**不要**再启动
-`rm_bringup`；确实需要「自瞄 + 导航」同时跑时，得去掉其中一套串口驱动。
+`rm_serial_driver` 只由 `rm_bringup` 启动。`rm_sentry_reality_launch.py` 中对应的节点动作仍被注释，
+实车导航不会自行打开串口。导航依赖串口驱动提供底盘/云台 TF 和 `cmd_vel` 下发，因此实车导航前必须先运行
+`bash build_vision.sh` 或单独运行 `ros2 launch rm_bringup bringup.launch.py`。
 
-> 补充：`build_mapping.sh` / `build_nav.sh` 里传的 `use_robot_state_pub:=True` 在当前
-> `rm_sentry_reality_launch.py` 中**已不生效**（相关节点被注释掉了），实车 TF 由该 launch 内置的
-> 两个 `robot_state_publisher` 无条件发布。
+建图本身不要求串口驱动。手推或使用遥控器移动时可以不启动 `rm_bringup`；若要通过导航栈发布的速度指令移动底盘，
+仍需先启动视觉入口，由其中唯一的 `rm_serial_driver` 持有串口。
 
 ---
 
@@ -676,13 +704,14 @@ bash build_vision.sh          # 编译完成后会 ros2 launch rm_bringup bringu
 | 栅格地图（仿真） | `.../pb2025_nav_bringup/map/simulation/<world>.{pgm,yaml}` |
 | 栅格地图（实车） | `.../pb2025_nav_bringup/map/reality/<world>.{pgm,yaml}` |
 | 先验点云（仿真） | `.../pb2025_nav_bringup/pcd/simulation/<world>.pcd` |
-| 仿真世界与机器人初始位姿 | `src/rm_sentry_nav/rmu_gazebo_simulator/rmu_gazebo_simulator/config/gz_world.yaml` |
-| 仿真桥接话题 | `src/rm_sentry_nav/rmu_gazebo_simulator/rmu_gazebo_simulator/config/ros_gz_bridge.yaml` |
+| 仿真地图、模型与机器人初始位姿 | `src/sentry_gazebo_2027/resource/config/gazebo_maps.yaml` |
+| Gazebo Classic 启动与传感器 | `src/sentry_gazebo_2027/m_bot/mbot_gazebo/launch/mbot_3d_lidar_gazebo.launch.py` |
+| 仿真世界 | `src/sentry_gazebo_2027/sentry/sentry_gazebo/worlds/sentry_empty.world` |
 | rviz 配置 | `.../pb2025_nav_bringup/rviz/`（仿真 `12.rviz`、实车 `20260310.rviz`） |
 
 ### 换仿真世界
 
-1. 改 `gz_world.yaml` 里的 `world`（可选：`rmul_2024` / `rmuc_2024` / `rmul_2025` / `rmuc_2025`）；
+1. 修改 `src/sentry_gazebo_2027/resource/config/gazebo_maps.yaml` 的 `active_map`，或通过 `NAV_WORLD=<map>` 覆盖；
 2. 重启 `run_sim.sh`；
 3. `sim_nav.sh` 端用同名参数：`NAV_WORLD=<world> bash sim_nav.sh`。
 
@@ -695,7 +724,7 @@ bash build_vision.sh          # 编译完成后会 ros2 launch rm_bringup bringu
 | `slam` | `False` | 是否启用 SLAM |
 | `mapping` | `False` | 建图模式（为 True 时不启动行为树） |
 | `use_rviz` | `True` | 是否起 rviz |
-| `use_composition` | `True` | 是否用组件容器（`nav2_container`） |
+| `use_composition` | `False` | 是否用组件容器（`nav2_container`） |
 | `params_file` | `config/simulation/nav2_params.yaml` | 参数文件 |
 | `use_sim_time` | `True` | 仿真时钟 |
 
@@ -730,10 +759,10 @@ bash build_vision.sh          # 编译完成后会 ros2 launch rm_bringup bringu
 | 现象 | 原因与处理 |
 |---|---|
 | `sim_nav.sh` 报 `⚠️ 没有检测到运行中的 Gazebo 仿真世界` | 先在另一个终端 `bash run_sim.sh` |
-| `point_lio` 无输出、`gimbal_yaw_fake` / `odom` 帧不存在 | 仿真没在跑，或还没等 `point_lio` 收够 IMU（等 10~30 秒） |
+| `small_point_lio` 无输出、`base_link_fake` / `odom` 帧不存在 | 仿真没在跑，或还没等 `small_point_lio` 收够 IMU（等 10~30 秒） |
 | `Couldn't read PCD file: …/pcd/simulation/<world>.pcd` | 该世界的先验点云不存在。上游不把 pcd 放进仓库，需要自行下载放到 `pcd/simulation/<world>.pcd`。缺失时 `small_gicp` 会跳过重定位（导航仍可跑）。当前仓库已有 `lab / rmuc_2024 / rmuc_2025 / rmul_2024 / rmul_2025` 五份 |
 | 世界里出现 `red_standard_robot1_0` | `run_sim.sh` 被启动了两次（会多出一套 bridge/TF）。先 Ctrl-C 旧的再重启 |
-| Gazebo 一启动就 `Segmentation fault` / `Another item already exists with name: …light_bar_visual` | 已修（`rmoss_gz_plugins` 的灯条插件重建 visual 时重名）；若复现请重新编译 `rmoss_gz_plugins` |
+| Gazebo Classic 未生成场地或机器人 | 检查 `/spawn_entity` 服务、`gazebo_maps.yaml` 的 `active_map` 与模型文件是否被 `sentry_gazebo` 安装 |
 | `symbol lookup error: … libpcl_io … libusb_set_option` | 海康 MVS SDK 自带旧 `libusb` 遮蔽系统库；`run_sim.sh` / `sim_nav.sh` / `build_*.sh` 里已用 `LD_PRELOAD` 处理 |
 | `[RTPS_TRANSPORT_SHM Error] Failed init_port fastrtps_port…` | 上次异常退出的共享内存残留，可 `rm -f /dev/shm/fastrtps_*` 或重启 |
 | rviz 里地图/点云显示异常、`GLSL link result: active samplers…` | 本机走软件渲染（OpenGL 3.3）导致，不影响导航本身 |
@@ -743,9 +772,8 @@ bash build_vision.sh          # 编译完成后会 ros2 launch rm_bringup bringu
 ## 七、清理残留（换世界 / 调试卡住时）
 
 ```bash
-pkill -f "ign gazebo"; pkill -f parameter_bridge; pkill -f robot_state_publisher
-pkill -f pointlio_mapping; pkill -f nav2_container; pkill -f rviz2
-pkill -f rmua19_robot_base; pkill -f ign_sim_pointcloud_tool
+pkill -f gzserver; pkill -f gzclient; pkill -f robot_state_publisher
+pkill -f small_point_lio_node; pkill -f nav2_container; pkill -f rviz2
 pkill -f terrainAnalysis; pkill -f small_gicp
 rm -f /dev/shm/fastrtps_*
 ```

@@ -15,6 +15,7 @@
 #include "small_gicp_relocalization/small_gicp_relocalization.hpp"
 
 #include "pcl/common/transforms.h"
+#include "rclcpp/create_timer.hpp"
 #include "pcl_conversions/pcl_conversions.h"
 #include "small_gicp/pcl/pcl_registration.hpp"
 #include "small_gicp/util/downsampling_omp.hpp"
@@ -97,8 +98,8 @@ SmallGicpRelocalizationNode::SmallGicpRelocalizationNode(const rclcpp::NodeOptio
     "initialpose", 10,
     std::bind(&SmallGicpRelocalizationNode::initialPoseCallback, this, std::placeholders::_1));
 
-  register_timer_ = this->create_wall_timer(
-    std::chrono::milliseconds(500),  // 2 Hz
+  register_timer_ = rclcpp::create_timer(
+    this, this->get_clock(), rclcpp::Duration::from_seconds(0.5),
     std::bind(&SmallGicpRelocalizationNode::performRegistration, this));
 
   transform_timer_ = this->create_wall_timer(
@@ -160,36 +161,30 @@ void SmallGicpRelocalizationNode::performRegistration()
   }
 
   if (accumulated_cloud_->empty()) {
-    RCLCPP_WARN(this->get_logger(), "No accumulated points to process.");
     return;
   }
 
-  source_ = small_gicp::voxelgrid_sampling_omp<
+  const auto source = small_gicp::voxelgrid_sampling_omp<
     pcl::PointCloud<pcl::PointXYZ>, pcl::PointCloud<pcl::PointCovariance>>(
     *accumulated_cloud_, registered_leaf_size_);
 
-  small_gicp::estimate_covariances_omp(*source_, num_neighbors_, num_threads_);
-
-  source_tree_ = std::make_shared<small_gicp::KdTree<pcl::PointCloud<pcl::PointCovariance>>>(
-    source_, small_gicp::KdTreeBuilderOMP(num_threads_));
-
-  if (!source_ || !source_tree_) {
+  accumulated_cloud_->clear();
+  if (source->empty()) {
     return;
   }
+  small_gicp::estimate_covariances_omp(*source, num_neighbors_, num_threads_);
 
   register_->reduction.num_threads = num_threads_;
   register_->rejector.max_dist_sq = max_dist_sq_;
   register_->optimizer.max_iterations = 10;
 
-  auto result = register_->align(*target_, *source_, *target_tree_, previous_result_t_);
+  auto result = register_->align(*target_, *source, *target_tree_, previous_result_t_);
 
   if (result.converged) {
     result_t_ = previous_result_t_ = result.T_target_source;
   } else {
     RCLCPP_WARN(this->get_logger(), "GICP did not converge.");
   }
-
-  accumulated_cloud_->clear();
 }
 
 void SmallGicpRelocalizationNode::publishTransform()
@@ -199,8 +194,10 @@ void SmallGicpRelocalizationNode::publishTransform()
   }
 
   geometry_msgs::msg::TransformStamped transform_stamped;
-  // `+ 0.1` means transform into future. according to https://robotics.stackexchange.com/a/96615
-  transform_stamped.header.stamp = last_scan_time_ + rclcpp::Duration::from_seconds(0.1);
+  // This timer republishes the latest correction at 20 Hz. Stamp it with the
+  // current clock so Nav2 can interpolate it for current control poses. Using
+  // the delayed scan time here eventually makes map->odom stale.
+  transform_stamped.header.stamp = this->now();
   transform_stamped.header.frame_id = map_frame_;
   transform_stamped.child_frame_id = odom_frame_;
 

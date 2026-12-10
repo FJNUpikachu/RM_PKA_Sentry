@@ -244,6 +244,7 @@ class HeroMpcController : public nav2_core::Controller {
      */
     void mincoTrajectoryCallback(
         const interfaces::msg::MincoTrajectory::SharedPtr msg);
+    void activateTrajectory(const interfaces::msg::MincoTrajectory& msg);
 
     /**
      * @brief 在 MINCO 轨迹上采样指定时间点的状态
@@ -437,6 +438,7 @@ class HeroMpcController : public nav2_core::Controller {
     /// 轨迹 ID（用于检测更新）
     uint32_t traj_id_{0};
     builtin_interfaces::msg::Time trajectory_path_stamp_;
+    interfaces::msg::MincoTrajectory::ConstSharedPtr pending_trajectory_;
     std::string trajectory_topic_{"smoother_server/minco_polynomial_trajectory"};
     std::string trajectory_frame_{"map"};
     std::string command_frame_;
@@ -469,6 +471,7 @@ class HeroMpcController : public nav2_core::Controller {
 
     /// TF 转换容差
     tf2::Duration transform_tolerance_;
+    double max_pose_age_{0.0};
 
     /// 权重矩阵 Q (状态)
     std::vector<double> weight_q_;

@@ -865,13 +865,11 @@ WARN_LOGFILE           =
 # Note: If this tag is empty the current directory is searched.
 
 INPUT                  = ./README.md \
-                         ./btcpp_ros2_samples/README.md \
                          ./behaviortree_ros2/tree_execution_server.md  \
                          ./behaviortree_ros2/ros_behavior_wrappers.md  \
                          ./behaviortree_ros2/bt_executor_parameters.md \
                          ./behaviortree_ros2/include \
-                         ./btcpp_ros2_interfaces \
-                         ./btcpp_ros2_samples
+                         ./btcpp_ros2_interfaces
 
 # This tag can be used to specify the character encoding of the source files
 # that doxygen parses. Internally doxygen uses the UTF-8 encoding. Doxygen uses

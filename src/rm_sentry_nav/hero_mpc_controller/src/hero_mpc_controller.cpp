@@ -128,6 +128,9 @@ void HeroMpcController::configure(
     node->get_parameter(plugin_name_ + ".transform_tolerance",
                         transform_tolerance);
     transform_tolerance_ = tf2::durationFromSec(transform_tolerance);
+    declare_parameter_if_not_declared(
+        node, plugin_name_ + ".max_pose_age", rclcpp::ParameterValue(0.0));
+    node->get_parameter(plugin_name_ + ".max_pose_age", max_pose_age_);
 
     // 控制频率
     declare_parameter_if_not_declared(node, "controller_frequency",
@@ -214,6 +217,12 @@ void HeroMpcController::configure(
 void HeroMpcController::cleanup() {
     RCLCPP_INFO(logger_, "[%s] 正在清理...", plugin_name_.c_str());
     minco_traj_sub_.reset();
+    {
+        std::lock_guard<std::mutex> lock(traj_mutex_);
+        global_plan_.poses.clear();
+        pending_trajectory_.reset();
+        traj_valid_ = false;
+    }
     predicted_path_pub_.reset();
     reference_path_pub_.reset();
     carrot_pose_pub_.reset();
@@ -247,6 +256,21 @@ geometry_msgs::msg::TwistStamped HeroMpcController::computeVelocityCommands(
     cmd_vel.twist.linear.y = 0.0;
     cmd_vel.twist.angular.z = 0.0;
 
+    if (max_pose_age_ > 0.0) {
+        const rclcpp::Time pose_stamp(pose.header.stamp, clock_->get_clock_type());
+        const double age = (rclcpp::Time(cmd_vel.header.stamp, clock_->get_clock_type()) -
+                            pose_stamp).seconds();
+        if (pose_stamp.nanoseconds() == 0 || age > max_pose_age_) {
+            last_cmd_vx_world_ = 0.0;
+            last_cmd_vy_world_ = 0.0;
+            last_cmd_omega_ = 0.0;
+            RCLCPP_WARN_THROTTLE(logger_, *clock_, 1000,
+                                 "[%s] Pose is %.3fs old, holding zero velocity",
+                                 plugin_name_.c_str(), age);
+            return cmd_vel;
+        }
+    }
+
     // 步骤 1: 检查轨迹有效性
     std::unique_lock<std::mutex> trajectory_lock(traj_mutex_);
 
@@ -273,16 +297,15 @@ geometry_msgs::msg::TwistStamped HeroMpcController::computeVelocityCommands(
     geometry_msgs::msg::PoseStamped robot_pose_map;
 
     // 如果输入的 pose 不是 map 系，则进行转换
-    // 为了满足“不做任何等待延迟”，我们查询最新的 TF (TimePointZero)
+    // Use the map correction at the same time as the local costmap pose.
     if (pose.header.frame_id != trajectory_frame_) {
         try {
             // lookupTransform(target_frame, source_frame, time)
             auto transform = tf_->lookupTransform(
-                trajectory_frame_, pose.header.frame_id, pose.header.stamp);
+                trajectory_frame_, pose.header.frame_id, pose.header.stamp,
+                transform_tolerance_);
             tf2::doTransform(pose, robot_pose_map, transform);
         } catch (const tf2::TransformException& ex) {
-            // 降级处理：仅在无法转换时报错，并使用原始 pose
-            // (防止此时没有任何输入给 MPC)
             RCLCPP_ERROR_THROTTLE(
                 logger_, *clock_, 1000,
                 "[%s] 无法将机器人姿态转换到 map 坐标系 (TF Error: %s)",
@@ -452,6 +475,11 @@ void HeroMpcController::setPlan(const nav_msgs::msg::Path& path) {
     std::lock_guard<std::mutex> lock(traj_mutex_);
     // 缓存全局路径（兼容 Nav2 接口）
     global_plan_ = path;
+    if (pending_trajectory_ &&
+        pending_trajectory_->header.stamp == path.header.stamp) {
+        activateTrajectory(*pending_trajectory_);
+        pending_trajectory_.reset();
+    }
 
     // 注意: 本控制器不使用离散路径，而是通过话题订阅 MINCO 多项式轨迹
     RCLCPP_DEBUG(logger_,
@@ -486,10 +514,24 @@ void HeroMpcController::mincoTrajectoryCallback(
         RCLCPP_ERROR(logger_, "[%s] 轨迹系数数量不匹配: 期望 %zu，实际 %zu",
                      plugin_name_.c_str(), expected_coeffs,
                      msg->coefficients.size());
-        traj_valid_ = false;
+        if (msg->header.stamp == trajectory_path_stamp_) {
+            traj_valid_ = false;
+        }
         return;
     }
 
+    // SmoothPath publishes MINCO before FollowPath installs the matching path.
+    if (global_plan_.poses.empty() ||
+        msg->header.stamp != global_plan_.header.stamp) {
+        pending_trajectory_ = msg;
+        return;
+    }
+    activateTrajectory(*msg);
+}
+
+void HeroMpcController::activateTrajectory(
+    const interfaces::msg::MincoTrajectory& trajectory) {
+    const size_t num_segments = trajectory.durations.size();
     // 清空旧数据
     minco_segments_.clear();
     minco_segments_.reserve(num_segments);
@@ -501,33 +543,33 @@ void HeroMpcController::mincoTrajectoryCallback(
     traj_total_duration_ = 0.0;
     for (size_t i = 0; i < num_segments; ++i) {
         MincoSegment seg;
-        seg.duration = msg->durations[i];
+        seg.duration = trajectory.durations[i];
 
         // X 维度系数 [c5, c4, c3, c2, c1, c0]
         size_t base_idx = i * 12;
-        seg.x_coeffs[0] = msg->coefficients[base_idx + 0];  // c5
-        seg.x_coeffs[1] = msg->coefficients[base_idx + 1];  // c4
-        seg.x_coeffs[2] = msg->coefficients[base_idx + 2];  // c3
-        seg.x_coeffs[3] = msg->coefficients[base_idx + 3];  // c2
-        seg.x_coeffs[4] = msg->coefficients[base_idx + 4];  // c1
-        seg.x_coeffs[5] = msg->coefficients[base_idx + 5];  // c0
+        seg.x_coeffs[0] = trajectory.coefficients[base_idx + 0];  // c5
+        seg.x_coeffs[1] = trajectory.coefficients[base_idx + 1];  // c4
+        seg.x_coeffs[2] = trajectory.coefficients[base_idx + 2];  // c3
+        seg.x_coeffs[3] = trajectory.coefficients[base_idx + 3];  // c2
+        seg.x_coeffs[4] = trajectory.coefficients[base_idx + 4];  // c1
+        seg.x_coeffs[5] = trajectory.coefficients[base_idx + 5];  // c0
 
         // Y 维度系数 [c5, c4, c3, c2, c1, c0]
-        seg.y_coeffs[0] = msg->coefficients[base_idx + 6];   // c5
-        seg.y_coeffs[1] = msg->coefficients[base_idx + 7];   // c4
-        seg.y_coeffs[2] = msg->coefficients[base_idx + 8];   // c3
-        seg.y_coeffs[3] = msg->coefficients[base_idx + 9];   // c2
-        seg.y_coeffs[4] = msg->coefficients[base_idx + 10];  // c1
-        seg.y_coeffs[5] = msg->coefficients[base_idx + 11];  // c0
+        seg.y_coeffs[0] = trajectory.coefficients[base_idx + 6];   // c5
+        seg.y_coeffs[1] = trajectory.coefficients[base_idx + 7];   // c4
+        seg.y_coeffs[2] = trajectory.coefficients[base_idx + 8];   // c3
+        seg.y_coeffs[3] = trajectory.coefficients[base_idx + 9];   // c2
+        seg.y_coeffs[4] = trajectory.coefficients[base_idx + 10];  // c1
+        seg.y_coeffs[5] = trajectory.coefficients[base_idx + 11];  // c0
 
         minco_segments_.push_back(seg);
         traj_total_duration_ += seg.duration;
     }
 
     // 更新轨迹元数据
-    traj_start_time_ = rclcpp::Time(msg->start_time, clock_->get_clock_type());
-    trajectory_path_stamp_ = msg->header.stamp;
-    traj_id_ = msg->trajectory_id;
+    traj_start_time_ = rclcpp::Time(trajectory.start_time, clock_->get_clock_type());
+    trajectory_path_stamp_ = trajectory.header.stamp;
+    traj_id_ = trajectory.trajectory_id;
     traj_valid_ = true;
 }
 
@@ -687,7 +729,8 @@ void HeroMpcController::publishPredictedPath(
         // 获取 map -> base_link 变换（使用 TimePointZero，不等待）
         try {
             auto transform =
-                tf_->lookupTransform("base_link", "map", tf2::TimePointZero);
+                tf_->lookupTransform(costmap_ros_->getBaseFrameID(), "map",
+                                     tf2::TimePointZero);
 
             // 构造 map 坐标系下的点
             geometry_msgs::msg::PoseStamped carrot_in_map;
@@ -701,7 +744,7 @@ void HeroMpcController::publishPredictedPath(
             // 转换到 base_link 坐标系
             geometry_msgs::msg::PoseStamped carrot_in_base;
             tf2::doTransform(carrot_in_map, carrot_in_base, transform);
-            carrot_in_base.header.frame_id = "base_link";
+            carrot_in_base.header.frame_id = costmap_ros_->getBaseFrameID();
             carrot_in_base.header.stamp = current_time;
 
             // 如果 carrot_pose 距离 base_link 原点大于 15cm (0.15m)
@@ -785,6 +828,7 @@ void HeroMpcController::publishReferencePath(double t_start) {
         return;
     }
 
+    std::lock_guard<std::mutex> lock(traj_mutex_);
     visualization_msgs::msg::MarkerArray marker_array;
     rclcpp::Time current_time = clock_->now();
 

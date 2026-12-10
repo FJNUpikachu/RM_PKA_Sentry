@@ -14,8 +14,7 @@
                                  radius="0.7"/>
               <Sequence>
                 <ComputePathThroughPoses goals="{goals}"
-                                         path="{raw_path}"
-                                         planner_id="SmacHybrid"/>
+                                         path="{raw_path}"/>
                 <SmoothPath unsmoothed_path="{raw_path}"
                             smoothed_path="{path}"
                             check_for_collisions="true"

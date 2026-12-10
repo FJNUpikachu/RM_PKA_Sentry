@@ -21,6 +21,7 @@
 #include "message_filters/subscriber.h"
 #include "message_filters/sync_policies/approximate_time.h"
 #include "message_filters/synchronizer.h"
+#include "message_filters/time_synchronizer.h"
 #include "nav_msgs/msg/odometry.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "sensor_msgs/msg/point_cloud2.hpp"
@@ -72,6 +73,8 @@ private:
   using SyncPolicy = message_filters::sync_policies::ApproximateTime<
     nav_msgs::msg::Odometry, sensor_msgs::msg::PointCloud2>;
   std::unique_ptr<message_filters::Synchronizer<SyncPolicy>> sync_;
+  std::unique_ptr<message_filters::TimeSynchronizer<
+    nav_msgs::msg::Odometry, sensor_msgs::msg::PointCloud2>> exact_sync_;
 
   tf2::Transform tf_lidar_to_robot_base_;
   HeartBeatPublisher::SharedPtr heartbeat_;

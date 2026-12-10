@@ -15,19 +15,33 @@
   <build_depend>launch_ros</build_depend>
 
   <exec_depend>launch_ros</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
   <exec_depend>navigation2</exec_depend>
   <exec_depend>nav2_common</exec_depend>
   <exec_depend>pb_nav2_plugins</exec_depend>
-  <exec_depend>pb2025_sentry_nav</exec_depend>
   <exec_depend>pb_teleop_twist_joy</exec_depend>
   <exec_depend>livox_ros_driver2</exec_depend>
-  <exec_depend>point_lio</exec_depend>
+  <exec_depend>small_point_lio</exec_depend>
   <exec_depend>terrain_analysis</exec_depend>
-  <exec_depend>nav2_smac_planner</exec_depend>
+  <exec_depend>terrain_analysis_ext</exec_depend>
+  <exec_depend>loam_interface</exec_depend>
+  <exec_depend>sensor_scan_generation</exec_depend>
+  <exec_depend>fake_vel_transform</exec_depend>
+  <exec_depend>pointcloud_to_laserscan</exec_depend>
+  <exec_depend>nav2_theta_star_planner</exec_depend>
   <exec_depend>pb_minco_smoother</exec_depend>
   <exec_depend>hero_mpc_controller</exec_depend>
-  <exec_depend>pb_omni_pid_pursuit_controller</exec_depend>
   <exec_depend>small_gicp_relocalization</exec_depend>
+  <exec_depend>rm_behavior_tree</exec_depend>
+  <exec_depend>rm_serial_driver</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>xacro</exec_depend>
+  <exec_depend>rclcpp_components</exec_depend>
+  <exec_depend>joy</exec_depend>
+  <exec_depend>rviz2</exec_depend>
+  <exec_depend>slam_toolbox</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
 
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>

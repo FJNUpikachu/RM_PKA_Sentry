@@ -1,12 +1,17 @@
-# HERO Hybrid、MINCO 和 MPC 接入
+# HERO Hybrid、MINCO 和 MPC 接入（历史方案记录）
+
+> 历史/非当前默认：本文记录早期以 `SmacPlannerHybrid` 为目标的设计。当前两套
+> `nav2_params.yaml` 的默认规划器均为 `nav2_theta_star_planner/ThetaStarPlanner`。
 
 ## 改动范围
 
-实机和单机仿真沿用原有 Nav2 启动链、导航目标和恢复逻辑。接入点位于全局规划、轨迹优化和底盘速度控制。接入基线为 HERO 提交 `d96408c3de28311585756b8d55f96549010c7285`，Hybrid 使用 ROS 2 Humble 的 `nav2_smac_planner` 插件。
+实机和单机仿真沿用原有 Nav2 启动链、导航目标和恢复逻辑。接入点位于全局规划、轨迹优化和
+底盘速度控制。接入基线为 HERO 提交 `d96408c3de28311585756b8d55f96549010c7285`。
+历史方案曾计划使用 ROS 2 Humble 的 `nav2_smac_planner` 插件。
 
 ```mermaid
 flowchart LR
-    A["NavigateToPose"] --> B["SmacPlannerHybrid"]
+    A["NavigateToPose"] --> B["历史方案：SmacPlannerHybrid"]
     B --> C["MincoSmoother"]
     C -->|"分段多项式与 ROS 时间"| D["HeroMpcController"]
     D --> E["velocity_smoother"]
@@ -20,9 +25,12 @@ flowchart LR
 
 ## 规划与跟踪
 
-Hybrid 使用 `DUBIN` 搜索模式，将车头朝向纳入搜索，并沿满足最小转弯半径的弧线扩展。对可以横移的全向底盘，这可能让横移入位和斜向进门绕路。`enable_yaw_tracking: false` 时，搜索路径的朝向也不能直接作为实际车身通过姿态的保证。建议用同一组窄门、直角弯和横移入位目标对比旧配置。
+历史 Hybrid 方案曾计划使用 `DUBIN` 搜索模式，将车头朝向纳入搜索，并沿满足最小转弯半径的弧线扩展。
+该记录只用于解释旧方案背景，不代表当前 ThetaStar 配置。
 
-两套配置以 `SmacHybrid` 为默认规划器。`motion_model_for_search` 为 `DUBIN`，`minimum_turning_radius` 为 `0.20 m`，`angle_quantization_bins` 为 `72`。转弯半径是本次选定的初始调参值，实际可通过性需在实地确认。DUBIN 搜索不生成倒车原语，因此 `reverse_penalty` 在此模式下不承担倒车约束。
+历史方案曾以 `SmacHybrid` 为目标规划器，记录了 `DUBIN`、`0.20 m` 最小转弯半径和
+`angle_quantization_bins: 72` 的设计。这些参数不是当前默认配置。当前默认 ThetaStar 的注册项见两套
+`nav2_params.yaml` 的 `planner_server.GridBased.plugin`。
 
 `MincoSmoother` 从 `global_costmap/costmap_raw` 对应的现有代价地图建立局部 ESDF 快照，并使用 `odometry` 辅助轨迹接续。行为树在 `SmoothPath` 阶段要求 Nav2 检查平滑路径的碰撞，并保留原恢复分支。ESDF 缺失或优化失败时，平滑动作失败，由现有恢复逻辑处理。此检查发生在平滑时，突然出现的障碍依赖地图更新和重规划，端到端响应仍需验证。
 
@@ -32,9 +40,9 @@ HERO 接口包的许可证字段为 `TODO`，公开源码中的该字段保留�
 
 ## 速度与下位机边界
 
-控制器通过 Nav2 Controller 插件接口返回 `TwistStamped`。Humble 的控制服务器发布 `Twist`，下游沿用 `cmd_vel_controller → velocity_smoother → cmd_vel_nav2_result → fake_vel_transform → cmd_vel`。MPC 使用 Nav2 控制器传入的 costmap 车体位姿，将 `map` 中的速度转换到相应的 fake base 轴。实机使用 `base_link_fake`，仿真使用 `gimbal_yaw_fake`。随后 `fake_vel_transform` 执行原有平移速度转换，并按现有旋转策略设置底盘 `angular.z`。在这个边界外预先转成实车轴会重复旋转，Hybrid 搜索的朝向也不会直接接管底盘旋转。
+控制器通过 Nav2 Controller 插件接口返回 `TwistStamped`。Humble 的控制服务器发布 `Twist`，下游沿用 `cmd_vel_controller → velocity_smoother → cmd_vel_nav2_result → fake_vel_transform → cmd_vel`。MPC 使用 Nav2 控制器传入的 costmap 车体位姿，将 `map` 中的速度转换到相应的 fake base 轴。该历史记录当时写的是实机 `base_link_fake`、仿真 `gimbal_yaw_fake`；当前两套配置均使用 `base_link_fake`。在这个边界外预先转成实车轴会重复旋转，历史 Hybrid 搜索的朝向也不会直接接管底盘旋转。
 
-原实机 `GoalApproachController` 仍可作为回退插件。默认 HERO 路径直接选择 `HeroMpc`，终点接近时由轨迹的零终速和 MPC 跟踪决定速度。
+导航控制统一使用 `HeroMpc`。终点接近时由 MINCO 轨迹的零终速和 MPC 跟踪决定速度。
 
 ### 下位机接口
 
@@ -47,18 +55,20 @@ HERO 接口包的许可证字段为 `TODO`，公开源码中的该字段保留�
 | `src/rm_sentry_nav/hero_mpc_controller/` | HERO 控制器、acados 求解封装和生成源码。 |
 | `src/rm_sentry_nav/pb_minco_smoother/` | MINCO 平滑器、Costmap ESDF 和独立配置样例。 |
 | `src/rm_sentry_nav/interfaces/` | 控制器和平滑器所需的 `MincoTrajectory` 和 `NavOutput` 接口。 |
-| `src/rm_sentry_nav/pb2025_nav_bringup/config/{reality,simulation}/nav2_params.yaml` | 两套插件配置、回退选项和输入输出配置。 |
+| `src/rm_sentry_nav/pb2025_nav_bringup/config/{reality,simulation}/nav2_params.yaml` | 两套 MINCO 和 HERO MPC 插件配置；默认规划器为 ThetaStar。 |
 | `src/rm_sentry_nav/pb2025_nav_bringup/behavior_trees/` | 单目标和多目标树插入 `SmoothPath`。 |
 | `src/rm_sentry_nav/pb2025_nav_bringup/package.xml` | 新增运行依赖。 |
 
 原有 launch 入口和内容沿用。实机行为树路径由固定的部署机绝对路径改为从已安装的 `pb2025_nav_bringup` 包解析，使两个入口都能加载仓库中的行为树。
 
-- 实机由操作者先运行 `bash build_vision.sh`，再在另一个终端运行 `bash build_nav.sh`。控制循环参数为 50 Hz，速度平滑仍为 30 Hz。原组合为 `SmacPlanner2D` 和外层终点接近控制包装的 MPPI。
-- 仿真由操作者先运行 `bash run_sim.sh`，再在另一个终端运行 `bash sim_nav.sh`。控制循环和速度平滑参数均为 20 Hz。原组合为 `ThetaStarPlanner` 和 `OmniPidPursuitController`。Gazebo 底盘模型沿用原配置。
+- 实机由操作者先运行 `bash build_vision.sh`，再在另一个终端运行 `bash build_nav.sh`。控制循环参数为 50 Hz，速度平滑仍为 30 Hz。
+- 仿真由操作者先运行 `bash run_sim.sh`，再在另一个终端运行 `bash sim_nav.sh`。控制循环和速度平滑参数均为 20 Hz。Gazebo 底盘模型沿用原配置。
 
-## 回退
+## 旧实现清理
 
-恢复旧组合时，将两个行为树恢复成 `ComputePathToPose` 或 `ComputePathThroughPoses` 直接写 `{path}`，移除规划后的 `SmoothPath`，跟踪节点继续读 `{path}`。实机将规划器 ID 改为 `Smac2DFallback`、控制器 ID 改为 `GoalApproach`。仿真分别改为 `ThetaStarFallback`、`OmniPidPursuit`。两套 YAML 都保留了对应的插件参数。两个环境共用行为树文件，需要分别运行旧组合时可为各自配置引用的树使用不同文件。
+历史方案当时只注册 `SmacHybrid`、`minco_smoother` 和 `HeroMpc`。当前配置注册 ThetaStar、
+`minco_smoother` 和 `HeroMpc`。仓库内的 `goal_approach_controller` 与
+`pb_omni_pid_pursuit_controller` 已删除，旧控制器源文件、头文件、插件描述和构建目标不再参与编译。
 
 ## 编译
 

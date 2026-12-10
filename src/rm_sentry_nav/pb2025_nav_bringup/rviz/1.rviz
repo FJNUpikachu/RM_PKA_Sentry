@@ -564,7 +564,7 @@ Visualization Manager:
       Name: Controller
     - Class: rviz_default_plugins/MarkerArray
       Enabled: true
-      Name: Mppi
+      Name: HERO MPC Predicted Path
       Namespaces:
         {}
       Topic:
@@ -572,7 +572,7 @@ Visualization Manager:
         Durability Policy: Volatile
         History Policy: Keep Last
         Reliability Policy: Reliable
-        Value: /trajectories
+        Value: /red_standard_robot1/HeroMpc/predicted_path
       Value: true
   Enabled: true
   Global Options:

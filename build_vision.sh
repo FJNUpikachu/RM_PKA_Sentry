@@ -40,9 +40,7 @@ ros2 launch rm_bringup bringup.launch.py
 
 # ros2 launch pb2025_nav_bringup rm_sentry_reality_launch.py \
 # world:=test_new \
-# slam:=True \
 # use_composition:=False \
 # mapping:=False \
-# use_robot_state_pub:=True \
 # use_respawn:=True \
 # style:=RMUL3

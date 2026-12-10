@@ -35,6 +35,7 @@ def generate_launch_description():
     autostart = LaunchConfiguration("autostart")
     use_respawn = LaunchConfiguration("use_respawn")
     log_level = LaunchConfiguration("log_level")
+    pcd_file = LaunchConfiguration("pcd_file")
 
     # Variables
     lifecycle_nodes = ["map_saver"]
@@ -59,7 +60,9 @@ def generate_launch_description():
 
     declare_params_file_cmd = DeclareLaunchArgument(
         "params_file",
-        default_value=os.path.join(bringup_dir, "params", "nav2_params.yaml"),
+        default_value=os.path.join(
+            bringup_dir, "config", "reality", "nav2_params.yaml"
+        ),
         description="Full path to the ROS2 parameters file to use for all launched nodes",
     )
 
@@ -85,9 +88,16 @@ def generate_launch_description():
         "log_level", default_value="info", description="log level"
     )
 
+    declare_pcd_file_cmd = DeclareLaunchArgument(
+        "pcd_file",
+        default_value=os.path.join(bringup_dir, "pcd", "reality", "scan.pcd"),
+        description="Full path used when saving the accumulated Point-LIO map",
+    )
+
     start_map_saver_server_cmd = Node(
         package="nav2_map_server",
         executable="map_saver_server",
+        name="map_saver",
         output="screen",
         respawn=use_respawn,
         respawn_delay=2.0,
@@ -130,7 +140,7 @@ def generate_launch_description():
         output="screen",
         respawn=use_respawn,
         respawn_delay=2.0,
-        parameters=[configured_params],
+        parameters=[configured_params, {"use_sim_time": use_sim_time}],
         arguments=["--ros-args", "--log-level", log_level],
         remappings=[
             ("/map", "map"),
@@ -139,17 +149,17 @@ def generate_launch_description():
         ],
     )
 
-    start_point_lio_node = Node(
-        package="point_lio",
-        executable="pointlio_mapping",
-        name="point_lio",
+    start_small_point_lio_node = Node(
+        package="small_point_lio",
+        executable="small_point_lio_node",
+        name="small_point_lio",
         output="screen",
         respawn=use_respawn,
         respawn_delay=2.0,
         parameters=[
             configured_params,
-            {"prior_pcd.enable": False},
-            {"pcd_save.pcd_save_en": True},
+            {"save_pcd": True, "use_sim_time": use_sim_time},
+            {"pcd_save_path": pcd_file},
         ],
         arguments=["--ros-args", "--log-level", log_level],
     )
@@ -188,6 +198,7 @@ def generate_launch_description():
     ld.add_action(declare_autostart_cmd)
     ld.add_action(declare_use_respawn_cmd)
     ld.add_action(declare_log_level_cmd)
+    ld.add_action(declare_pcd_file_cmd)
 
     # Running Map Saver Server
     ld.add_action(start_map_saver_server_cmd)
@@ -195,7 +206,7 @@ def generate_launch_description():
 
     ld.add_action(start_pointcloud_to_laserscan_node)
     ld.add_action(start_sync_slam_toolbox_node)
-    ld.add_action(start_point_lio_node)
+    ld.add_action(start_small_point_lio_node)
     ld.add_action(start_static_transform_node)
 
     return ld

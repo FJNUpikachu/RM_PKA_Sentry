@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Start real-robot navigation after build_vision.sh has been run.
+# Start real-robot HERO navigation after build_vision.sh has been run.
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 ROS2_SETUP_FILE="${ROS2_SETUP_FILE:-/opt/ros/humble/setup.bash}"
 WORLD="${NAV_WORLD:-lab2}"
@@ -27,7 +27,7 @@ source "$SCRIPT_DIR/install/setup.bash"
 set -u
 
 # 海康 MVS SDK 在 LD_LIBRARY_PATH 里带了一份旧版 libusb-1.0.so.0（缺 libusb_set_option
-# 符号），它会遮蔽系统 libusb，导致 PCL 的 libpcl_io 在运行时加载失败：point_lio 以
+# 符号），它会遮蔽系统 libusb，导致 PCL 的 libpcl_io 在运行时加载失败：small_point_lio 以
 # symbol lookup error 退出（exit code 127），small_gicp_relocalization 组件 dlopen 失败。
 # 这里强制预加载系统 libusb：SONAME/ABI 相同，MVS 的其他库解析不受影响。
 SYSTEM_LIBUSB=/lib/x86_64-linux-gnu/libusb-1.0.so.0
@@ -50,8 +50,7 @@ fi
 
 exec ros2 launch pb2025_nav_bringup rm_sentry_reality_launch.py \
     "world:=$WORLD" \
-    "slam:=False" \
+    "mapping:=false" \
     "use_composition:=False" \
-    "use_robot_state_pub:=True" \
     "use_respawn:=True" \
     "style:=${NAV_STYLE:-lab2}"

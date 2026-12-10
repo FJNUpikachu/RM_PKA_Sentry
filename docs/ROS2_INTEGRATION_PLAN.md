@@ -9,7 +9,7 @@
 | 项目与模块 | 当前职责 |
 |---|---|
 | 主控 `pb2025_nav_bringup` | ROS 2 Humble / colcon。实机入口启动 Livox、导航用的机器人描述和 Nav2；其中串口节点虽有定义，加入 launch 的语句已注释。 |
-| 主控 `rm_bringup` 与 `rm_auto_aim` | 旧入口启动云台机器人描述、相机组件、`armor_detector`、`armor_solver` 和独立的 `serial_container`。其中相机按配置选 Hik 或 Dahua。 |
+| 主控 `rm_bringup` | 入口直接声明并使用云台机器人描述、相机组件、`armor_detector`、`armor_solver`、`rclcpp_components` 和独立的 `serial_container`。其中相机按配置选 Hik 或 Dahua。 |
 | 主控 `rm_serial_driver` 与 `rm_interfaces` | `UARTNode` 持有串口，定时收发并管理重连。ROS 消息与下位机字节帧分别由接口包和驱动协议层定义。 |
 | 视觉 `src/`、`io/`、`modules/`、`tasks/` | CMake / C++23，使用 yaml-cpp、OpenCV 和相机 SDK。入口组装相机、检测、PnP、EKF 和任务层；`io/` 提供相机与串口，`modules/` 提供算法和数据类型，`tasks/` 编排任务。当前 CMake 定义了 `infantry` 和 `auto_aim_replay`，没有独立的哨兵可执行入口。 |
 

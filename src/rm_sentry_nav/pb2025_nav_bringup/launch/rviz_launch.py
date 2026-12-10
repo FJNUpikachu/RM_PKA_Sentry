@@ -20,7 +20,7 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, EmitEvent, RegisterEventHandler
 from launch.event_handlers import OnProcessExit
 from launch.events import Shutdown
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node
 
 
@@ -31,6 +31,8 @@ def generate_launch_description():
     # Create the launch configuration variables
     namespace = LaunchConfiguration("namespace")
     rviz_config_file = LaunchConfiguration("rviz_config")
+    rviz_software_rendering = LaunchConfiguration("rviz_software_rendering")
+    use_sim_time = LaunchConfiguration("use_sim_time")
 
     # Declare the launch arguments
     declare_namespace_cmd = DeclareLaunchArgument(
@@ -49,12 +51,21 @@ def generate_launch_description():
     )
 
     # Launch rviz
+    declare_rviz_software_rendering = DeclareLaunchArgument(
+        "rviz_software_rendering",
+        default_value=EnvironmentVariable(
+            "LIBGL_ALWAYS_SOFTWARE", default_value="0"
+        ),
+        description="Use 1 for Mesa software rendering or 0 to allow GPU acceleration",
+    )
     start_rviz_cmd = Node(
         package="rviz2",
         executable="rviz2",
         namespace=namespace,
         arguments=["-d", rviz_config_file],
         output="screen",
+        parameters=[{"use_sim_time": use_sim_time}],
+        additional_env={"LIBGL_ALWAYS_SOFTWARE": rviz_software_rendering},
         remappings=[
             ("/tf", "tf"),
             ("/tf_static", "tf_static"),
@@ -74,6 +85,8 @@ def generate_launch_description():
     # Declare the launch options
     ld.add_action(declare_namespace_cmd)
     ld.add_action(declare_rviz_config_file_cmd)
+    ld.add_action(declare_rviz_software_rendering)
+    ld.add_action(DeclareLaunchArgument("use_sim_time", default_value="false"))
 
     # Add any conditioned actions
     ld.add_action(start_rviz_cmd)

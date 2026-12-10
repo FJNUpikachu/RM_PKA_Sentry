@@ -20,6 +20,7 @@ from launch.actions import (
     DeclareLaunchArgument,
     GroupAction,
     IncludeLaunchDescription,
+    OpaqueFunction,
     SetEnvironmentVariable,
 )
 from launch.conditions import IfCondition, LaunchConfigurationNotEquals
@@ -30,6 +31,32 @@ from launch_ros.descriptions import ParameterFile
 from nav2_common.launch import ReplaceString, RewrittenYaml
 
 
+def launch_arg_is_true(name):
+    return IfCondition(
+        PythonExpression(["'", LaunchConfiguration(name), "'.strip().lower() in ('true', '1')"])
+    )
+
+
+def launch_arg_is_false(name):
+    return IfCondition(
+        PythonExpression(
+            ["'", LaunchConfiguration(name), "'.strip().lower() not in ('true', '1')"]
+        )
+    )
+
+
+def launch_arg_enabled(context, name):
+    value = LaunchConfiguration(name).perform(context).strip().lower()
+    return value in ("true", "1")
+
+
+def validate_mode(context):
+    enabled = lambda name: launch_arg_enabled(context, name)
+    if enabled("mapping") and enabled("relocalization"):
+        raise RuntimeError("Mapping and GICP relocalization cannot run together")
+    return []
+
+
 def generate_launch_description():
     # Get the launch directory
     bringup_dir = get_package_share_directory("pb2025_nav_bringup")
@@ -37,7 +64,6 @@ def generate_launch_description():
 
     # Create the launch configuration variables
     namespace = LaunchConfiguration("namespace")
-    slam = LaunchConfiguration("slam")
     mapping = LaunchConfiguration("mapping")
     map_yaml_file = LaunchConfiguration("map")
     prior_pcd_file = LaunchConfiguration("prior_pcd_file")
@@ -81,10 +107,6 @@ def generate_launch_description():
         "namespace", default_value="", description="Top-level namespace"
     )
 
-    declare_slam_cmd = DeclareLaunchArgument(
-        "slam", default_value="False", description="Whether run a SLAM"
-    )
-
     declare_mapping_cmd = DeclareLaunchArgument(
         "mapping", default_value="False", description="Whether start mapping"
     )
@@ -101,7 +123,9 @@ def generate_launch_description():
 
     declare_params_file_cmd = DeclareLaunchArgument(
         "params_file",
-        default_value=os.path.join(bringup_dir, "params", "nav2_params.yaml"),
+        default_value=os.path.join(
+            bringup_dir, "config", "reality", "nav2_params.yaml"
+        ),
         description="Full path to the ROS2 parameters file to use for all launched nodes",
     )
 
@@ -134,7 +158,7 @@ def generate_launch_description():
             SetRemap("/tf", "tf"),
             SetRemap("/tf_static", "tf_static"),
             Node(
-                condition=IfCondition(use_composition),
+                condition=launch_arg_is_true("use_composition"),
                 name="nav2_container",
                 package="rclcpp_components",
                 executable="component_container_isolated",
@@ -146,21 +170,21 @@ def generate_launch_description():
                 PythonLaunchDescriptionSource(
                     os.path.join(launch_dir, "slam_launch.py")
                 ),
-                condition=IfCondition(mapping),
+                condition=launch_arg_is_true("mapping"),
                 launch_arguments={
                     "namespace": namespace,
                     "use_sim_time": use_sim_time,
                     "autostart": autostart,
                     "use_respawn": use_respawn,
                     "params_file": params_file,
-                    "slam":slam,
+                    "pcd_file": LaunchConfiguration("mapping_pcd_file"),
                 }.items(),
             ),
             IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(
                     os.path.join(launch_dir, "localization_launch.py")
                 ),
-                condition=IfCondition(PythonExpression(["not ", mapping])),
+                condition=launch_arg_is_false("mapping"),
                 launch_arguments={
                     "namespace": namespace,
                     "map": map_yaml_file,
@@ -168,10 +192,13 @@ def generate_launch_description():
                     "autostart": autostart,
                     "params_file": params_file,
                     "prior_pcd_file": prior_pcd_file,
+                    "relocalization": LaunchConfiguration("relocalization"),
+                    "initial_map_x": LaunchConfiguration("initial_map_x"),
+                    "initial_map_y": LaunchConfiguration("initial_map_y"),
+                    "initial_map_yaw": LaunchConfiguration("initial_map_yaw"),
                     "use_composition": use_composition,
                     "use_respawn": use_respawn,
                     "container_name": "nav2_container",
-                    "slam":slam,
                 }.items(),
             ),
             IncludeLaunchDescription(
@@ -200,8 +227,11 @@ def generate_launch_description():
 
     # Declare the launch options
     ld.add_action(declare_namespace_cmd)
-    ld.add_action(declare_slam_cmd)
+    ld.add_action(DeclareLaunchArgument("relocalization", default_value="false"))
+    for axis in ("x", "y", "yaw"):
+        ld.add_action(DeclareLaunchArgument(f"initial_map_{axis}", default_value=""))
     ld.add_action(declare_mapping_cmd)
+    ld.add_action(DeclareLaunchArgument("mapping_pcd_file", default_value=prior_pcd_file))
     ld.add_action(declare_map_yaml_cmd)
     ld.add_action(declare_use_sim_time_cmd)
     ld.add_action(declare_params_file_cmd)
@@ -211,6 +241,7 @@ def generate_launch_description():
     ld.add_action(declare_log_level_cmd)
 
     # Add the actions to launch all of the navigation nodes
+    ld.add_action(OpaqueFunction(function=validate_mode))
     ld.add_action(bringup_cmd_group)
 
     return ld

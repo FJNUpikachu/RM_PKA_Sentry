@@ -7,11 +7,21 @@
   <maintainer email="chen.junn@outlook.com">chenjun</maintainer>
   <license>TODO: License declaration</license>
 
-  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>ament_cmake_auto</buildtool_depend>
 
-  <depend>rm_auto_aim</depend>
-  <depend>rm_serial_driver</depend>
-  <depend>rm_rune</depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>armor_detector</exec_depend>
+  <exec_depend>armor_solver</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>rclcpp_components</exec_depend>
+  <exec_depend>rm_dahua_camera_driver</exec_depend>
+  <exec_depend>rm_hik_camera_driver</exec_depend>
+  <exec_depend>rm_robot_description</exec_depend>
+  <exec_depend>rm_serial_driver</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>xacro</exec_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

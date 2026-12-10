@@ -55,6 +55,8 @@ private:
   std::string base_frame_;
 
   bool base_frame_to_lidar_initialized_;
+  bool align_odom_at_start_;
+  tf2::Transform lio_body_from_lidar_;
   tf2::Transform tf_odom_to_lidar_odom_;
 
   // Heartbeat

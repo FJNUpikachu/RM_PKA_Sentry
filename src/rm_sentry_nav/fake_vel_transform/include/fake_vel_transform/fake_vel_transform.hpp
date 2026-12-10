@@ -34,7 +34,10 @@ private:
   std::string output_cmd_vel_topic_;
   float spin_speed_;
 
-  double current_robot_base_angle_;
+  double current_robot_base_angle_{0.0};
+  double yaw_offset_;
+  double odom_timeout_;
+  rclcpp::Time odom_stamp_{0, 0, RCL_ROS_TIME};
 };
 
 }  // namespace fake_vel_transform

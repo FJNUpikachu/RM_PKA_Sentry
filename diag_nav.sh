@@ -43,10 +43,10 @@ for t in "${topics[@]}"; do
 done
 
 echo
-echo "############ 3. point_lio 实际生效的参数 ############"
-for p in "common.lid_topic" "common.imu_topic" "preprocess.lidar_type" "preprocess.scan_line" "publish.tf_send_en"; do
+echo "############ 3. small_point_lio 实际生效的参数 ############"
+for p in "lidar_topic" "imu_topic" "lidar_type" "tf_send_en" "save_pcd"; do
     printf "%-32s " "$p"
-    timeout 5 ros2 param get "$NS/point_lio" "$p" 2>&1 | tail -1
+    timeout 5 ros2 param get "$NS/small_point_lio" "$p" 2>&1 | tail -1
 done
 
 echo
@@ -56,10 +56,11 @@ timeout 8 ros2 topic info -v "$NS/velodyne_points" 2>&1 \
 
 echo
 echo "############ 5. TF 链 ############"
-echo "--- odom -> base_footprint ---"
-timeout 6 ros2 run tf2_ros tf2_echo odom base_footprint 2>&1 | head -8
-echo "--- odom -> gimbal_yaw_fake ---"
-timeout 6 ros2 run tf2_ros tf2_echo odom gimbal_yaw_fake 2>&1 | head -8
+for frame in base_footprint base_link_fake; do
+    echo "--- odom -> $frame ---"
+    timeout 6 ros2 run tf2_ros tf2_echo odom "$frame" \
+        --ros-args -r "/tf:=$NS/tf" -r "/tf_static:=$NS/tf_static" 2>&1 | head -8
+done
 
 echo
 echo "############ 6. Nav2 生命周期状态 ############"

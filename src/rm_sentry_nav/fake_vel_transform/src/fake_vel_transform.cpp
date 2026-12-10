@@ -17,6 +17,8 @@ FakeVelTransform::FakeVelTransform(const rclcpp::NodeOptions & options)
   this->declare_parameter<std::string>("input_cmd_vel_topic", "cmd_vel");
   this->declare_parameter<std::string>("output_cmd_vel_topic", "aft_cmd_vel");
   this->declare_parameter<float>("spin_speed", 0.0);
+  yaw_offset_ = this->declare_parameter<double>("yaw_offset", 0.0);
+  odom_timeout_ = this->declare_parameter<double>("odom_timeout", 0.5);
 
   this->get_parameter("robot_base_frame", robot_base_frame_);
   this->get_parameter("odom_topic", odom_topic_);
@@ -40,6 +42,7 @@ FakeVelTransform::FakeVelTransform(const rclcpp::NodeOptions & options)
 void FakeVelTransform::odomCallback(const nav_msgs::msg::Odometry::SharedPtr msg)
 {
   current_robot_base_angle_ = tf2::getYaw(msg->pose.pose.orientation);
+  odom_stamp_ = msg->header.stamp;
 
   geometry_msgs::msg::TransformStamped t;
   t.header.stamp = msg->header.stamp;
@@ -51,13 +54,18 @@ void FakeVelTransform::odomCallback(const nav_msgs::msg::Odometry::SharedPtr msg
   tf_broadcaster_->sendTransform(t);
 }
 
-// Transform the velocity from `robot_base_frame` to `fake_robot_base_frame`
+// Express the fake-base velocity in the robot base axes.
 void FakeVelTransform::cmdVelCallback(const geometry_msgs::msg::Twist::SharedPtr msg)
 {
-  float angle_diff = current_robot_base_angle_ + 0.45;
+  const double angle_diff = current_robot_base_angle_ + yaw_offset_;
 
   geometry_msgs::msg::Twist aft_tf_vel;
   aft_tf_vel.angular.z = spin_speed_;
+  const auto age = (this->now() - odom_stamp_).seconds();
+  if (odom_stamp_.nanoseconds() == 0 || age < 0.0 || age > odom_timeout_) {
+    cmd_vel_chassis_pub_->publish(aft_tf_vel);
+    return;
+  }
   aft_tf_vel.linear.x = msg->linear.x * cos(angle_diff) + msg->linear.y * sin(angle_diff);
   aft_tf_vel.linear.y = -msg->linear.x * sin(angle_diff) + msg->linear.y * cos(angle_diff);
 
