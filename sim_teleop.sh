@@ -9,4 +9,4 @@ if [[ ! -f "$ros_setup" ]]; then
 fi
 
 source "$ros_setup"
-exec python3 "$script_dir/scripts/sim_teleop.py"
+exec python3 "$script_dir/scripts/sim_teleop.py" --global "$@"

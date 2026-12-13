@@ -54,7 +54,7 @@ ros2 topic pub --once /mbot/cmd_vel geometry_msgs/msg/Twist '{}'
 
 ## 3. 建图完成后保存
 
-在 RViz 看到地图开始更新后，低速驶过要采集的区域。完成后先停车，让 Gazebo 和建图节点继续运行。另开终端加载 ROS 与工作区环境，执行 `sim_mapping.sh` 启动时打印的两条保存命令。
+在 RViz 看到地图开始更新后，低速驶过要采集的区域。完成后先停车，直接按 `Ctrl+C`。`sim_mapping.sh` 会在关闭 Gazebo 和建图节点之前自动保存 PCD 与二维栅格地图。保存期间请等待终端出现保存成功提示。也可以在退出前手动执行脚本启动时打印的两条保存命令。
 
 - 第一条将二维栅格保存为 `map.yaml` 和 `map.pgm`。
 - 第二条请求 `small_point_lio` 把累计点云保存为 `map.pcd`。等到终端出现 `save pcd success`，并确认文件已经生成，再退出仿真。
