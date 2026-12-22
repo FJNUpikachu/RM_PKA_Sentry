@@ -21,33 +21,41 @@ int main(int argc, char ** argv)
   std::cout << "Start RM_Behavior_Tree" << '\n';
   RCLCPP_INFO(node->get_logger(), "Load bt_xml: \e[1;42m %s \e[0m", bt_xml_path.c_str());
 
+  bool use_sim_time = false;
+  if (node->has_parameter("use_sim_time")) {
+    node->get_parameter("use_sim_time", use_sim_time);
+  }
+  rclcpp::NodeOptions sub_node_options;
+  sub_node_options.parameter_overrides({rclcpp::Parameter("use_sim_time", use_sim_time)});
+
   BT::RosNodeParams params_update_msg;
-  ros_node_handles.push_back(std::make_shared<rclcpp::Node>("update_msg"));
+  ros_node_handles.push_back(std::make_shared<rclcpp::Node>("update_msg", sub_node_options));
   params_update_msg.nh = ros_node_handles.back();
 
   BT::RosNodeParams params_send_goal;
-  ros_node_handles.push_back(std::make_shared<rclcpp::Node>("send_goal"));
+  ros_node_handles.push_back(std::make_shared<rclcpp::Node>("send_goal", sub_node_options));
   params_send_goal.nh = ros_node_handles.back();
   params_send_goal.default_port_value = "goal_pose";
 
-    BT::RosNodeParams params_pub_nav2_goal;
-  ros_node_handles.push_back(std::make_shared<rclcpp::Node>("pub_nav2_goal"));
+  BT::RosNodeParams params_pub_nav2_goal;
+  ros_node_handles.push_back(std::make_shared<rclcpp::Node>("pub_nav2_goal", sub_node_options));
   params_pub_nav2_goal.nh = ros_node_handles.back();
   params_pub_nav2_goal.default_port_value = "goal_pose";
 
   BT::RosNodeParams params_calculate_attack_pose;
-  ros_node_handles.push_back(std::make_shared<rclcpp::Node>("calculate_attack_pose"));
+  ros_node_handles.push_back(
+    std::make_shared<rclcpp::Node>("calculate_attack_pose", sub_node_options));
   params_calculate_attack_pose.nh = ros_node_handles.back();
   params_calculate_attack_pose.default_port_value = "calculate_attack_pose";
 
   BT::RosNodeParams params_send_nav2_goal;
-  ros_node_handles.push_back(std::make_shared<rclcpp::Node>("send_nav2_goal"));
+  ros_node_handles.push_back(std::make_shared<rclcpp::Node>("send_nav2_goal", sub_node_options));
   params_send_nav2_goal.nh = ros_node_handles.back();
   params_send_nav2_goal.default_port_value = "navigate_to_pose";
 
   // ★ 新增：为 PoseSwitch 创建并传入 ROS Node 句柄
   BT::RosNodeParams params_pose_switch;
-  ros_node_handles.push_back(std::make_shared<rclcpp::Node>("pose_switch_node"));
+  ros_node_handles.push_back(std::make_shared<rclcpp::Node>("pose_switch_node", sub_node_options));
   params_pose_switch.nh = ros_node_handles.back();
 
 
@@ -56,6 +64,7 @@ int main(int argc, char ** argv)
     "sub_current_hp",
     "sub_game_progress",
     "sub_armors",
+    "sub_target",
     "sub_is_supply",
     "sub_bullet_rest",
     "sub_global_costmap",

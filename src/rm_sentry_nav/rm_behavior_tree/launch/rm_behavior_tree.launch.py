@@ -38,8 +38,8 @@ def generate_launch_description():
     ld = LaunchDescription()
     
     # 注册参数
-    ld.add_action(DeclareLaunchArgument('style', default_value='full'))
-    ld.add_action(DeclareLaunchArgument('use_sim_time', default_value='False'))
+    ld.add_action(DeclareLaunchArgument('style', default_value='RMUC_LEFT'))
+    ld.add_action(DeclareLaunchArgument('use_sim_time', default_value='True'))
     ld.add_action(DeclareLaunchArgument('robot_namespace', default_value='')) # 默认空命名空间
 
     ld.add_action(bringup_cmd_group)

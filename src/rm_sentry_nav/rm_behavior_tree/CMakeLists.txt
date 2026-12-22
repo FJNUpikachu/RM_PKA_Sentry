@@ -146,6 +146,11 @@ ament_auto_add_library(sub_armors SHARED
 )
 add_target_dependencies(sub_armors)
 
+ament_auto_add_library(sub_target SHARED 
+    plugins/action/sub_target.cpp
+)
+add_target_dependencies(sub_target)
+
 ament_auto_add_library(sub_global_costmap SHARED 
     plugins/action/sub_global_costmap.cpp
 )
