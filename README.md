@@ -1,0 +1,251 @@
+# RM_PKA_Sentry — COD Loopback 仿真部署与行为树联调指南
+
+本分支（`liu`）在保持 `RM_PKA_Sentry` 原有 Gazebo / 实车导航栈完全解耦不变的前提下，完成了 **COD Loopback 轻量 2D 仿真** 对接、**PKA 导航栈（ThetaStar + OmniPidPursuit）** 调优，以及基于 `RMUC_LEFT` 演进的 **拴绳多圈 LOS 追击 + RM 2027 战亡挂起自动复活（`0x020D` ↔ `0x0120`）** 闭环测试套件，全程无需连接实车串口即可完成本地全链路联调。
+
+> 更多细节与 RViz 图例可同步查阅：[COD仿真与行为树联调使用说明.md](./COD仿真与行为树联调使用说明.md)
+
+---
+****************
+
+1. 仿真车路径规划，最开始因为前瞻过大，在过弯的时候提前切弯，撞到弯心，调整了PKA在Loopback仿真下的参数文件副本的参数
+
+2. WSL的Groot2因为虚拟机不允许试用（不能监控20个节点以上的行为树），Groot1不适配当前的行为树，可以在宿主机用Groot2在端口1667监控
+
+3. Loopback仿真默认不打开串口通信，需要自己发信息模拟裁判系统/地方车辆
+
+
+
+****************
+
+
+## 一、推荐工作区目录布局
+
+将独立仿真仓库 `COD_loopback_sim` 与本仓库 `RM_PKA_Sentry` 放在同一父目录下（如 `~/Sentry_2027/`）：
+
+```text
+~/Sentry_2027/
+├── COD_loopback_sim/                  # 独立 Pixi (Python 3.11 + RoboStack Humble) 轻量 2D 仿真端
+│   ├── pixi.toml                      # 已配置 linux-64 与 sim-pka 任务
+│   └── nav2_loopback_sim/
+│       ├── launch/pka_loopback_sim_launch.py  # 仅起 map_server + loopback_simulator
+│       └── maps/rmuc_2025.{yaml,pgm}          # RMUC 2025 赛场栅格地图
+└── RM_PKA_Sentry/                     # 系统 /opt/ros/humble (Python 3.10) 导航与行为树工作区
+    ├── run_loopback_pursuit.sh        # 一键联合启动 COD 仿真 + PKA 导航 + 左路追击行为树
+    ├── loopback_sim/                  # 解耦的 Loopback 导航参数、Launch、RViz 与启动脚本
+    │   └── run_pka_loopback_nav.sh    # 单独启动 PKA 导航栈 + RViz2
+    └── test/                          # 行为树、裁判系统模拟与敌车模拟脚本
+        ├── LEFT/                      # RMUC_LEFT.xml（7 话题，含 outpost_hp）
+        ├── RIGHT/                     # RMUC_RIGHT.xml（7 话题，含 outpost_hp）
+        ├── FORTRESS/                  # RMUC_FORTRESS.xml（6 话题，不含 outpost_hp）
+        └── LEFT_PURSUIT/              # RMUC_LEFT_PURSUIT_TEST.xml（追击 + 2027 战亡自动复活闭环）
+            ├── run_bt.sh              # 启动左路追击测试版行为树
+            ├── run_referee.sh         # 启动裁判系统闭环模拟控制台 (pub_referee.py)
+            └── run_enemy.sh           # 启动模拟敌车控制台 (sim_enemy.py)
+```
+
+---
+
+## 二、COD Loopback 仿真部署与构建方法
+
+### 1. 安装 Pixi（如尚未安装）
+```bash
+curl -fsSL https://pixi.sh/install.sh | bash
+source ~/.bashrc
+pixi --version
+```
+
+### 2. 克隆 COD 仿真仓库
+```bash
+mkdir -p ~/Sentry_2027 && cd ~/Sentry_2027
+git clone https://github.com/qza36/COD_loopback_sim.git
+cd COD_loopback_sim
+```
+
+### 3. Linux / WSL2 平台与 PKA 对接配置
+上游 `COD_loopback_sim` 默认仅启用 `osx-arm64`，在 Linux / WSL2（`x86_64`）上对接 `RM_PKA_Sentry` 前按以下 3 步配置：
+
+1. **编辑 `COD_loopback_sim/pixi.toml`**，加入 `"linux-64"` 平台及固定 FastRTPS 的 `sim-pka` 任务：
+   ```toml
+   platforms = ["osx-arm64", "linux-64"]
+
+   [feature.build.target.unix.tasks]
+   build = "colcon build --cmake-args -DCMAKE_EXPORT_COMPILE_COMMANDS=ON"
+   sim = { cmd = "bash -c 'source install/setup.bash && ros2 launch nav2_loopback_sim tb3_loopback_simulation_launch.py \"$@\"' _", depends-on = ["build"] }
+   sim-pka = { cmd = "bash -c 'export RMW_IMPLEMENTATION=${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp} && source install/setup.bash && ros2 launch nav2_loopback_sim pka_loopback_sim_launch.py \"$@\"' _", depends-on = ["build"] }
+   ```
+2. **拷贝赛场地图至 COD 地图目录**（也可启动时直接传绝对路径 `map:=/path/to/rmuc_2025.yaml`）：
+   ```bash
+   cp ~/Sentry_2027/RM_PKA_Sentry/src/rm_sentry_nav/pb2025_nav_bringup/map/simulation/rmuc_2025.{yaml,pgm} \
+      ~/Sentry_2027/COD_loopback_sim/nav2_loopback_sim/maps/
+   ```
+3. **准备 PKA 专用启动文件**：在 `COD_loopback_sim/nav2_loopback_sim/launch/` 下放置 `pka_loopback_sim_launch.py`，仅启动 `map_server`、`lifecycle_manager` 与 `loopback_simulator`（参数设置 `base_frame_id:=base_footprint`、`scan_frame_id:=front_rplidar_a2`），把导航控制权完整交给 `RM_PKA_Sentry`。
+
+### 4. 安装 Pixi 依赖并编译 COD 仿真
+```bash
+cd ~/Sentry_2027/COD_loopback_sim
+pixi install
+pixi run build
+```
+> **构建注意**：
+> - **切勿使用 `--symlink-install`**（会导致 `nav2_loopback_sim` 安装异常）；
+> - 切勿在 `nav2_loopback_sim/launch/` 目录下遗留 `__pycache__/`；
+> - `pixi run sim` / `pixi run sim-pka` 已配置 `depends-on = ["build"]`，每次启动会自动增量编译。
+
+### 5. 编译 `RM_PKA_Sentry`（如首次部署或改动行为树/消息）
+```bash
+cd ~/Sentry_2027/RM_PKA_Sentry
+source /opt/ros/humble/setup.bash
+# 仅改动消息或行为树（含 XML 修改）时：
+colcon build --packages-select rm_interfaces rm_behavior_tree
+```
+
+---
+
+## 三、快速开始：一键联合启动（推荐）
+
+如果希望在**单个终端**同时拉起 **COD 仿真 + PKA 导航栈（RViz2）+ 左路追击测试版行为树**，直接执行根目录脚本：
+
+```bash
+cd ~/Sentry_2027/RM_PKA_Sentry
+bash run_loopback_pursuit.sh
+```
+
+- **常用可选参数**：
+  ```bash
+  bash run_loopback_pursuit.sh --map rmuc_2025 --style RMUC_LEFT_PURSUIT_TEST
+  bash run_loopback_pursuit.sh --no-rviz        # 无头模式（不启动 RViz2）
+  bash run_loopback_pursuit.sh --all-logs       # 前台同时滚动 COD / NAV / BT 三路日志
+  bash run_loopback_pursuit.sh --quiet          # 仅写日志至 log/loopback_pursuit/latest/
+  bash run_loopback_pursuit.sh --help           # 查看全部参数
+  ```
+- 脚本会自动隔离系统 ROS 2 与 Pixi 环境、按就绪顺序依次拉起三路模块；**按 `Ctrl+C` 或直接关闭 RViz2 窗口**即可自动回收全部进程。
+- 拉起后：
+  1. 在 RViz2 顶部点击 **`2D Pose Estimate`** 设定哨兵初始位姿；
+  2. 新开终端启动 **裁判系统模拟**（见第 6 节）和 **敌车模拟**（见第 7 节）。
+
+---
+
+## 四、分终端手动启动全部模块（5 个终端完整指令）
+
+如需分别观察或单独重启某个模块，按以下顺序打开终端执行：
+
+### 1. 开启 COD Loopback 仿真（终端 1 — Pixi 环境）
+```bash
+cd ~/Sentry_2027/COD_loopback_sim
+pixi run sim-pka map:=rmuc_2025
+```
+- `map:=...` 支持传地图名（如 `rmuc_2025`、`rmul_2025`）、`.yaml` 文件名或绝对路径。
+- 负责启动 `map_server` 与 `loopback_simulator`，对外提供 `/map`、`/clock`、`/scan`、`/odom` 及 TF。
+- 若需单独运行 COD 原生自带 TB3 演示，可执行 `pixi run sim map:=rmuc_2025`。
+
+### 2. 开启 PKA 导航栈与 RViz2（终端 2 — 系统 ROS 2 Humble）
+```bash
+cd ~/Sentry_2027/RM_PKA_Sentry
+bash loopback_sim/run_pka_loopback_nav.sh
+```
+- 支持附加参数，例如无头启动：`bash loopback_sim/run_pka_loopback_nav.sh use_rviz:=False`。
+- **必做操作**：RViz2 窗口弹出后，先点击顶部工具栏 **`2D Pose Estimate`**，在地图空旷区域点击并拖拽设定哨兵初始位姿；下发位姿后 `loopback_simulator` 才开始发布 `map -> odom` TF 与虚拟激光 `/scan`，Nav2 随即进入 `active` 状态。
+
+### 3. 开启行为树与 Groot2 监控（终端 3）
+在 `RM_PKA_Sentry` 根目录下按需启动对应行为树：
+
+| 行为树版本 | 对应 XML | 启动指令 | 功能说明 |
+| :--- | :--- | :--- | :--- |
+| **左路追击测试版（推荐）** | `RMUC_LEFT_PURSUIT_TEST.xml` | `bash test/LEFT_PURSUIT/run_bt.sh` | 拴绳多圈 LOS 追击 + 无缝动态抢占 + RM 2027 战亡挂起与自动复活 |
+| **左路基础版** | `RMUC_LEFT.xml` | `bash test/LEFT/run_bt.sh` | 左路固定点 `(7.2, 4.7)`，前哨倒切 `(2.7, -0.6)`，低血/弹回 `(-1.5, -5.74)` |
+| **右路基础版** | `RMUC_RIGHT.xml` | `bash test/RIGHT/run_bt.sh` | 右路固定点 `(5.15, -3.95)`，前哨倒切 `(2.7, -0.6)`，低血/弹回 `(-1.5, -5.74)` |
+| **堡垒版** | `RMUC_FORTRESS.xml` | `bash test/FORTRESS/run_bt.sh` | 堡垒点 `(4.69, 0)`，低血/弹回 `(1.54, -4.47)`，不订阅 `outpost_hp` |
+
+- **Windows 宿主机 Groot2 实时监控**：打开 Groot2 → **Monitor** → 地址填 `localhost`，端口填 **`1667`** → Connect。
+
+### 4. 开启裁判系统模拟控制台（终端 4）
+与终端 3 所选行为树匹配启动对应的裁判模拟器（默认 5 Hz 持续发布并进入交互控制台）：
+
+```bash
+cd ~/Sentry_2027/RM_PKA_Sentry
+
+# 左路追击测试版（含 RM 2027 0x020D <-> 0x0120 战亡自动复活闭环结算）：
+bash test/LEFT_PURSUIT/run_referee.sh
+
+# 其他基础版按需选择：
+# bash test/LEFT/run_referee.sh
+# bash test/RIGHT/run_referee.sh
+# bash test/FORTRESS/run_referee.sh
+```
+
+#### 控制台常用预设与交互指令（直接输入回车）
+- **常规赛局预设**：`pregame`（未开赛回起点）、`attack`（默认开赛满血左路）、`battle`（交战中血 Defend）、`fortress_pose`（堡垒 RFID Attack）、`outpost_down`（前哨被毁切中路 `(2.7, -0.6)`）、`low_hp`（低血撤回补给区）、`supplying`（补给区滞回回血）、`low_bullet`（低弹撤回补给区）。
+- **2027 战亡挂起与自动复活闭环预设（`LEFT_PURSUIT` 专属）**：
+  - `kill [秒数]`：立即模拟阵亡（`hp=0`）并开启免费复活读秒（默认 `8 s`），行为树立刻取消导航并锁零速，读秒结束后自动发 `0x0120 bit0=1` 免费复活并由模拟裁判结算恢复血量；
+  - `dead_countdown`：中期阵亡不花金币，挂起等 8 s 读秒自动免费复活；
+  - `dead_free`：免费复活已就绪，优先免费复活不扣金币；
+  - `dead_instant_endgame`：残局（`90 s <= 120 s`）阵亡且金币充足，立即发 `bit1=1` 扣金币买活；
+  - `dead_instant_crisis`：前哨已毁/基地受损阵亡，立即买活回防；
+  - `dead_no_gold`：残局但金币不足，拦截买活并等待读秒转免费复活。
+- **单项字段修改**：
+  ```text
+  hp 180          # 修改血量 (0~400)
+  bullet 40       # 修改发弹量
+  outpost 0       # 修改前哨站血量
+  supply 1        # 修改补给区 RFID (0/1)
+  fortress 1      # 修改堡垒 RFID (0/1)
+  battling 1      # 修改交战状态 (0/1)
+  game 4          # 修改比赛阶段 (4=比赛中, 0=未开始, 5=结算)
+  gold 300        # 修改队伍金币 (0x0208, LEFT_PURSUIT)
+  cost 100        # 修改立即复活花费 (0x020D, LEFT_PURSUIT)
+  remain 90       # 修改比赛剩余时间秒数 (LEFT_PURSUIT)
+  base 4500       # 修改基地血量 (LEFT_PURSUIT)
+  revive_hp 150   # 设置复活恢复血量（如 150 可验证残血复活后先去补给区回血）
+  show / help / q
+  ```
+- **非交互命令行示例**：
+  ```bash
+  bash test/LEFT_PURSUIT/run_referee.sh --preset dead_instant_endgame --rate 10 --no-interactive
+  ```
+
+### 5. 开启敌车目标模拟控制台（终端 5 — 搭配 `LEFT_PURSUIT`）
+```bash
+cd ~/Sentry_2027/RM_PKA_Sentry
+bash test/LEFT_PURSUIT/run_enemy.sh
+```
+该脚本以 10 Hz 发布 `/tracker/target`（`rm_interfaces/msg/Target`）和 `/sim_enemy/marker`（RViz 敌车标记），并监听 RViz2 的 `/clicked_point`。
+
+#### 控制台常用预设与操控方式
+- **内置预设（在 `ENEMY>` 输入回车）**：
+  - `auto_demo`：**一键自动串行演示 6 阶段追击场景（约 49 s）**（`near_left → patrol_left → tether_pull → corner_los → flicker → clear`）；
+  - `near_left`（左路近敌）、`patrol_left`（4 航点动态巡逻验证无缝抢占）、`tether_pull`（拉满 3.5 m 拴绳截断）、`corner_los`（障碍侧翼验证 LOS 绕墙）、`out_of_range`（超 6.0 m 警戒距忽略）、`flicker`（间歇丢帧验证 1.0 s 丢帧容忍）、`ignore_eng`（`id=2` 工程豁免）、`near_center`（配合 `outpost 0` 测中路追击）、`clear`（清除目标回锚）。
+- **手动命令**：
+  ```text
+  pos 6.0 5.0          # 放置静态敌车到 (6.0, 5.0)
+  pos 5.5 5.0 2        # 放置静态敌车并指定 id="2"
+  walk 9.5 3.4 0.8     # 以 0.8 m/s 平滑移动到 (9.5, 3.4)
+  id 3                 # 修改敌车 ID
+  click teleport       # RViz 点击放敌时瞬移（默认）
+  click walk           # RViz 点击放敌时平滑走过去
+  show / help / q
+  ```
+- **RViz2 鼠标点击放敌**：点击 RViz2 顶部工具栏 **`Publish Point`**，在地图任意自由区域左键点击即可实时投放或牵引模拟敌车。
+- **命令行参数示例**：
+  ```bash
+  bash test/LEFT_PURSUIT/run_enemy.sh --preset auto_demo
+  bash test/LEFT_PURSUIT/run_enemy.sh --preset near_left --click-mode walk --speed 1.0
+  ```
+
+---
+
+## 五、常见问题排查
+
+1. **Nav2 启动后哨兵不动 / 不规划路径**：确认已在 RViz2 中点击过 **`2D Pose Estimate`** 设定初始位姿，且 COD 仿真端已正常发布 `/map` 与 `/scan`。
+2. **修改行为树 `.xml` 或 C++ 插件后未生效**：必须重新编译再重启行为树：
+   ```bash
+   cd ~/Sentry_2027/RM_PKA_Sentry && source /opt/ros/humble/setup.bash
+   colcon build --packages-select rm_behavior_tree
+   ```
+3. **WSL2 跨终端收不到 ROS 2 话题**：
+   - 确认所有终端统一使用 `RMW_IMPLEMENTATION=rmw_fastrtps_cpp`（各脚本已默认设置）；
+   - 若宿主机开启了 **VPN TUN 模式**（`ip route` 出现 `default via 198.18.x.x`），可能截流 FastRTPS 组播，请关闭 TUN 模式，或通过 `FASTRTPS_DEFAULT_PROFILES_FILE` 绑定宿主机局域网网卡 / SHM 传输。
+4. **原版 Gazebo 仿真启动（如需使用，与 Loopback 互不干扰）**：
+   ```bash
+   cd ~/Sentry_2027/RM_PKA_Sentry
+   MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA MESA_GL_VERSION_OVERRIDE=4.5 MESA_GLSL_VERSION_OVERRIDE=450 ./run_sim.sh
+   ```
