@@ -58,6 +58,12 @@ int main(int argc, char ** argv)
   ros_node_handles.push_back(std::make_shared<rclcpp::Node>("pose_switch_node", sub_node_options));
   params_pose_switch.nh = ros_node_handles.back();
 
+  // ★ 新增：为 AutoResurrect 创建并传入 ROS Node 句柄
+  BT::RosNodeParams params_auto_resurrect;
+  ros_node_handles.push_back(
+    std::make_shared<rclcpp::Node>("auto_resurrect_node", sub_node_options));
+  params_auto_resurrect.nh = ros_node_handles.back();
+
 
   // clang-format off
   const std::vector<std::string> msg_update_plugin_libs = {
@@ -71,11 +77,13 @@ int main(int argc, char ** argv)
     "sub_is_fortress",
     "sub_battling",  // ★ 新增：订阅是否处于战斗状态
     "sub_outpost_hp",  // ★ 新增：订阅前哨站血量
+    "sub_sentry_info",  // ★ 新增：订阅 0x020D 哨兵自主决策信息
   };
 
   const std::vector<std::string> bt_plugin_libs = {
     "rate_controller",
     "is_game_time",
+    "is_dead",  // ★ 新增：判断哨兵是否战亡 (hp <= 0)
     "is_status_ok",
     "is_attacked",
     "is_bullet_rest_ok",
@@ -113,6 +121,8 @@ int main(int argc, char ** argv)
 
   RegisterRosNode(factory, BT::SharedLibrary::getOSName("pose_switch"), params_pose_switch);
 
+  RegisterRosNode(factory, BT::SharedLibrary::getOSName("auto_resurrect"), params_auto_resurrect);
+
   auto tree = factory.createTreeFromFile(bt_xml_path);
 
   // Connect the Groot2Publisher. This will allow Groot2 to get the tree and poll status updates.
@@ -121,7 +131,8 @@ int main(int argc, char ** argv)
 
   while (rclcpp::ok()) {
     try {
-      tree.tickWhileRunning(std::chrono::milliseconds(10));
+      tree.tickOnce();
+      tree.sleep(std::chrono::milliseconds(10));
     } catch (const BT::NodeExecutionError & e) {
       RCLCPP_ERROR(node->get_logger(), "Behavior tree node execution error: %s", e.what());
     } catch (const std::exception & e) {

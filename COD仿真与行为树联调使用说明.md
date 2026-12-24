@@ -61,6 +61,7 @@ pixi run build
 ### 1. 相关目录结构
 ```text
 RM_PKA_Sentry/
+├── run_loopback_pursuit.sh            # 一键联合启动 COD 仿真 + PKA 导航(RViz2) + 左路追击测试版行为树
 ├── loopback_sim/                      # 独立解耦的 Loopback 仿真导航配置与一键启动脚本
 │   ├── nav2_loopback_params.yaml      # Nav2 参数（ThetaStar + OmniPidPursuit + 2D LaserScan costmap）
 │   ├── rm_sentry_loopback_nav_launch.py
@@ -91,7 +92,20 @@ RM_PKA_Sentry/
 
 ---
 
-## 三、COD Loopback 仿真与导航栈启动（必选前 2 个终端）
+## 三、COD Loopback 仿真与导航栈启动（支持一键联启或分终端启动）
+
+### 快捷方式：一键联合启动 COD 仿真 + PKA 导航(RViz2) + 左路追击测试版行为树
+如需直接进行追击与战亡复活联调，可在 `RM_PKA_Sentry` 根目录一条命令拉起全部 3 个基础模块（自动隔离 Pixi 与系统 ROS 2 环境，按 `Ctrl+C` 或关闭 RViz2 自动清理全部进程）：
+```bash
+cd ~/Sentry_2027/RM_PKA_Sentry
+bash run_loopback_pursuit.sh
+```
+- 常用参数：`--map rmuc_2025`、`--style RMUC_LEFT_PURSUIT_TEST`、`--no-rviz`、`--all-logs`、`--quiet`（三路完整日志均保存在 `log/loopback_pursuit/latest/`）。
+- 启动后在 RViz2 点击 **`2D Pose Estimate`** 设初始位姿，再另开终端按需运行 `bash test/LEFT_PURSUIT/run_referee.sh` 与 `bash test/LEFT_PURSUIT/run_enemy.sh` 即可。
+
+---
+
+### 分终端启动方式（便于单独查看或重启某一模块）
 
 ### 终端 1：启动 COD Loopback 仿真与地图（Pixi 环境）
 ```bash
@@ -120,7 +134,7 @@ bash loopback_sim/run_pka_loopback_nav.sh
 | **左路基础版** | `RMUC_LEFT.xml` | `bash test/LEFT/run_bt.sh` | 左路固定点 `(7.2, 4.7)`，前哨倒切 `(2.7, -0.6)`，低血/弹回 `(-1.5, -5.74)` |
 | **右路基础版** | `RMUC_RIGHT.xml` | `bash test/RIGHT/run_bt.sh` | 右路固定点 `(5.15, -3.95)`，前哨倒切 `(2.7, -0.6)`，低血/弹回 `(-1.5, -5.74)` |
 | **堡垒版** | `RMUC_FORTRESS.xml` | `bash test/FORTRESS/run_bt.sh` | 堡垒点 `(4.69, 0)`，低血/弹回 `(1.54, -4.47)`，不订阅 `outpost_hp` |
-| **左路追击测试版** | `RMUC_LEFT_PURSUIT_TEST.xml` | `bash test/LEFT_PURSUIT/run_bt.sh` | 基于 `RMUC_LEFT` 新增拴绳多圈水波纹 + LOS 通视追击与无缝抢占 |
+| **左路追击测试版** | `RMUC_LEFT_PURSUIT_TEST.xml` | `bash test/LEFT_PURSUIT/run_bt.sh` | 基于 `RMUC_LEFT` 新增**战亡挂起与 2027 自动复活 (`0x020D`↔`0x0120`)** + 拴绳多圈水波纹 LOS 追击 |
 
 ### Windows 宿主机 Groot2 实时监控
 - 行为树节点默认在端口 `1667` 启动 `Groot2Publisher`。
@@ -157,6 +171,20 @@ bash test/LEFT/run_referee.sh
 
 #### `FORTRESS` 专属预设
 - `pregame`、`fortress`（去堡垒 `(4.69, 0)` Run）、`fortress_attack`（刷卡 Attack）、`battle`（Defend）、`low_hp`（回 `(1.54, -4.47)`）、`supplying`、`low_bullet`。
+
+#### `LEFT_PURSUIT` 专属战亡挂起与自动复活预设（RM 2027 `0x020D` ↔ `0x0120` 闭环）
+`test/LEFT_PURSUIT/run_referee.sh` 额外发布 `sentry_info`（`0x020D`）并实时监听 `sentry_cmd`（`0x0120`）自动模拟裁判服务器复活结算：
+
+| 预设名 / 快捷指令 | 场景内容与预期闭环行为 |
+| :--- | :--- |
+| `kill [秒数]` | 快捷指令（默认 `8s`）：立即令 `hp=0` 并启动复活读秒；行为树立刻取消 Nav2 目标并锁零速挂起，读秒完自动发 `bit0=1` 免费复活 |
+| `dead_countdown` | 中期常规阵亡（`hp=0, remain=300s, outpost=1500, gold=300, cost=100`）→ 不乱花金币，原地挂起等 `8s` 读秒完自动免费复活 |
+| `dead_free` | 阵亡且免费复活已就绪（`hp=0, can_free=1, can_instant=1`）→ 优先发 `bit0=1` 免费复活（不扣金币），复活后自动发清零同步帧 |
+| `dead_instant_endgame` | 残局阵亡（`hp=0, remain=90s <= 120s, gold=300, cost=100`）→ 立即发 `bit1=1` 扣 `100` 金币买活重返战场 |
+| `dead_instant_crisis` | 前哨已毁/基地受损阵亡（`hp=0, outpost=0, base=4500, gold=300`）→ 立即发 `bit1=1` 买活回防二阶段中路 |
+| `dead_no_gold` | 残局阵亡但金币不足（`hp=0, cost=200 > gold=50`）→ 经济门控拦截买活，静默等 `8s` 读秒结束自动转免费复活 |
+
+在 `PURSUIT_REF>` 控制台中还支持单项调节：`gold <金币>`、`cost <花费>`、`remain <剩余秒>`、`base <基地血量>`、`free <0|1>`、`instant <0|1>`、`revive_hp <恢复血量>`（如设 `revive_hp 150` 可验证半血复活后自动先去补给区回满血再出击）、`ack <0|1>`。
 
 ### 2. 单项字段修改与常用指令
 在控制台提示符（如 `LEFT>`）下可直接修改任意单个字段：

@@ -12,4 +12,4 @@ set -u
 
 export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}"
 
-exec python3 "$SCRIPT_DIR/../LEFT/pub_referee.py" "$@"
+exec python3 "$SCRIPT_DIR/pub_referee.py" "$@"

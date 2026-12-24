@@ -15,9 +15,7 @@ BT::NodeStatus IsGameTimeCondition::checkGameStart()
   int game_progress;
   auto msg = getInput<rm_interfaces::msg::GameProgress>("message");
   getInput("game_progress", game_progress);
-  std::cout << "missing required input [game_progress]" << '\n';
   if (!msg) {
-    // std::cout << "missing required input [game_progress]" << '\n';
     return BT::NodeStatus::FAILURE;
   }
 

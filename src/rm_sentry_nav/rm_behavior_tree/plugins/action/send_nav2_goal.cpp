@@ -218,11 +218,18 @@ BT::NodeStatus SendNav2Goal::tick()
 void SendNav2Goal::halt()
 {
   ++goal_seq_;
-  if (state_ == State::NAVIGATING && action_client_ && active_goal_handle_) {
+  callback_executor_.spin_some();
+  if (state_ == State::NAVIGATING && action_client_) {
     try {
-      auto future_cancel = action_client_->async_cancel_goal(active_goal_handle_);
-      callback_executor_.spin_until_future_complete(
-        future_cancel, std::chrono::milliseconds(50));
+      if (active_goal_handle_) {
+        auto future_cancel = action_client_->async_cancel_goal(active_goal_handle_);
+        callback_executor_.spin_until_future_complete(
+          future_cancel, std::chrono::milliseconds(50));
+      } else if (action_client_->action_server_is_ready()) {
+        auto future_cancel_all = action_client_->async_cancel_all_goals();
+        callback_executor_.spin_until_future_complete(
+          future_cancel_all, std::chrono::milliseconds(50));
+      }
     } catch (const std::exception & e) {
       if (auto node = node_.lock()) {
         RCLCPP_WARN(node->get_logger(), "SendNav2Goal: cancel exception ignored: %s", e.what());

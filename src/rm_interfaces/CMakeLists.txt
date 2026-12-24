@@ -46,6 +46,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/OutpostHP.msg"
   "msg/OutpostTarget.msg"
   "msg/OutpostMeasurement.msg"
+  "msg/SentryInfo.msg"
+  "msg/SentryCmd.msg"
   DEPENDENCIES
     std_msgs
     geometry_msgs

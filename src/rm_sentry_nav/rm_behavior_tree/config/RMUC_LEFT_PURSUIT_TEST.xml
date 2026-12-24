@@ -18,17 +18,41 @@
       <SubOutpostHP topic_name="outpost_hp"
                     outpost_hp="{outpost_hp}"/>
 
-      <!-- 2. 新增追击上游订阅：全局代价地图 + 视觉/雷达目标 -->
+      <!-- 2. 新增追击与 2027 哨兵自主决策上游订阅：全局代价地图 + 视觉/雷达目标 + 0x020D 信息 -->
       <SubGlobalCostmap topic_name="global_costmap/costmap"
                         global_costmap="{global_costmap}"/>
       <SubTarget topic_name="tracker/target"
                  timeout_sec="1.0"
                  target="{tracker_target}"/>
+      <SubSentryInfo topic_name="sentry_info"
+                     sentry_info="{sentry_info}"/>
 
-      <!-- 3. 赛程判断：比赛中(4)执行战术，否则回起点(0,0) -->
-      <WhileDoElse>
-        <IsGameTime message="{game_progress}"
-                    game_progress="4"/>
+      <!-- 3. 战亡最高优先级门控：hp <= 0 立即打断并挂起一切导航，赛中自动决策免费/立即复活 -->
+      <WhileDoElse name="DeathSuspendGate">
+        <IsDead message="{current_hp}"
+                dead_hp_threshold="0"/>
+        <AutoResurrect name="SuspendAndAutoResurrect"
+                       sentry_info="{sentry_info}"
+                       game_progress="{game_progress}"
+                       outpost_hp="{outpost_hp}"
+                       cmd_topic="sentry_cmd"
+                       cmd_vel_topic="cmd_vel"
+                       nav_action_name="navigate_to_pose"
+                       publish_zero_cmd_vel="true"
+                       enable_instant_resurrect="true"
+                       force_instant_resurrect="false"
+                       min_gold_reserve="0"
+                       max_instant_resurrect_cost="1000"
+                       instant_revive_remain_time_sec="120"
+                       revive_when_outpost_down="true"
+                       base_crisis_hp="5000"
+                       cmd_publish_rate_hz="2.0"
+                       sentry_cmd_out="{sentry_cmd}"/>
+
+        <!-- 4. 存活状态：比赛中(4)执行战术，否则回起点(0,0) -->
+        <WhileDoElse name="MatchStageGate">
+          <IsGameTime message="{game_progress}"
+                      game_progress="4"/>
         <ReactiveSequence>
           <!-- 3.1 姿态切换（与原 RMUC_LEFT 保持一致） -->
           <WhileDoElse>
@@ -152,12 +176,48 @@
         <SendGoal name="ReturnToStart"
                   goal_pose="0;0;0; 0;0;0;1"
                   action_name="navigate_to_pose"/>
+        </WhileDoElse>
       </WhileDoElse>
     </ReactiveSequence>
   </BehaviorTree>
 
   <!-- Description of Node Models (used by Groot2) -->
   <TreeNodesModel>
+    <Action ID="AutoResurrect"
+            editable="true">
+      <input_port name="sentry_info"
+                  default="{sentry_info}"/>
+      <input_port name="game_progress"
+                  default="{game_progress}"/>
+      <input_port name="outpost_hp"
+                  default="{outpost_hp}"/>
+      <input_port name="cmd_topic"
+                  default="sentry_cmd"/>
+      <input_port name="cmd_vel_topic"
+                  default="cmd_vel"/>
+      <input_port name="nav_action_name"
+                  default="navigate_to_pose"/>
+      <input_port name="publish_zero_cmd_vel"
+                  default="true"/>
+      <input_port name="enable_instant_resurrect"
+                  default="true"/>
+      <input_port name="force_instant_resurrect"
+                  default="false"/>
+      <input_port name="min_gold_reserve"
+                  default="0"/>
+      <input_port name="max_instant_resurrect_cost"
+                  default="1000"/>
+      <input_port name="instant_revive_remain_time_sec"
+                  default="120"/>
+      <input_port name="revive_when_outpost_down"
+                  default="true"/>
+      <input_port name="base_crisis_hp"
+                  default="5000"/>
+      <input_port name="cmd_publish_rate_hz"
+                  default="2.0"/>
+      <output_port name="sentry_cmd_out"
+                   default="{sentry_cmd}"/>
+    </Action>
     <Condition ID="CalculateAttackPose"
                editable="true">
       <input_port name="topic_name"
@@ -212,6 +272,13 @@
                editable="true">
       <input_port name="message"
                   default="{bullet_rest}"/>
+    </Condition>
+    <Condition ID="IsDead"
+               editable="true">
+      <input_port name="message"
+                  default="{current_hp}"/>
+      <input_port name="dead_hp_threshold"
+                  default="0"/>
     </Condition>
     <Condition ID="IsFortressDetected"
                editable="true">
@@ -329,6 +396,13 @@
                   default="outpost_hp"/>
       <output_port name="outpost_hp"
                    default="{outpost_hp}"/>
+    </Action>
+    <Action ID="SubSentryInfo"
+            editable="true">
+      <input_port name="topic_name"
+                  default="sentry_info"/>
+      <output_port name="sentry_info"
+                   default="{sentry_info}"/>
     </Action>
     <Action ID="SubTarget"
             editable="true">

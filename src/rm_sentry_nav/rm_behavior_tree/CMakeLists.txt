@@ -115,6 +115,11 @@ ament_auto_add_library(is_arrived SHARED
 )
 add_target_dependencies(is_arrived)
 
+ament_auto_add_library(is_dead SHARED 
+    plugins/condition/is_dead.cpp
+)
+add_target_dependencies(is_dead)
+
 # Actions
 ament_auto_add_library(send_goal SHARED 
     plugins/action/send_goal.cpp
@@ -165,6 +170,16 @@ ament_auto_add_library(sub_outpost_hp SHARED
     plugins/action/sub_outpost_hp.cpp
 )
 add_target_dependencies(sub_outpost_hp)
+
+ament_auto_add_library(sub_sentry_info SHARED 
+    plugins/action/sub_sentry_info.cpp
+)
+add_target_dependencies(sub_sentry_info)
+
+ament_auto_add_library(auto_resurrect SHARED 
+    plugins/action/auto_resurrect.cpp
+)
+add_target_dependencies(auto_resurrect)
 
 ament_auto_add_library(print_message SHARED 
     plugins/action/print_message.cpp
