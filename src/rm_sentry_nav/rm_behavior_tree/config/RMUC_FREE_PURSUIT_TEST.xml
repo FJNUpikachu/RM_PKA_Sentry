@@ -1,0 +1,388 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<root BTCPP_format="4">
+  <BehaviorTree ID="RMUC_FREE_PURSUIT_TEST">
+    <ReactiveSequence>
+      <!-- 1. 裁判系统 7 基础话题订阅（与 test/LEFT_PURSUIT/run_referee.sh 完全兼容） -->
+      <SubCurrentHP topic_name="current_hp"
+                    current_hp="{current_hp}"/>
+      <SubGameProgress topic_name="game_progress"
+                       game_progress="{game_progress}"/>
+      <SubIsSupply topic_name="is_supply"
+                   is_supply="{is_supply}"/>
+      <SubBulletRest topic_name="bullet_rest"
+                     bullet_rest="{bullet_rest}"/>
+      <SubIsFortress topic_name="is_fortress"
+                     is_fortress="{is_fortress}"/>
+      <SubBattling topic_name="is_battling"
+                   is_battling="{is_battling}"/>
+      <SubOutpostHP topic_name="outpost_hp"
+                    outpost_hp="{outpost_hp}"/>
+
+      <!-- 2. 追击与 2027 哨兵自主决策上游订阅：全局代价地图 + 视觉/雷达目标 + 0x020D 信息 -->
+      <SubGlobalCostmap topic_name="global_costmap/costmap"
+                        global_costmap="{global_costmap}"/>
+      <SubTarget topic_name="tracker/target"
+                 timeout_sec="1.0"
+                 target="{tracker_target}"/>
+      <SubSentryInfo topic_name="sentry_info"
+                     sentry_info="{sentry_info}"/>
+
+      <!-- 3. 战亡最高优先级门控：hp <= 0 立即打断并挂起一切导航，赛中自动决策免费/立即复活 -->
+      <WhileDoElse name="DeathSuspendGate">
+        <IsDead message="{current_hp}"
+                dead_hp_threshold="0"/>
+        <AutoResurrect name="SuspendAndAutoResurrect"
+                       sentry_info="{sentry_info}"
+                       game_progress="{game_progress}"
+                       outpost_hp="{outpost_hp}"
+                       cmd_topic="sentry_cmd"
+                       cmd_vel_topic="cmd_vel"
+                       nav_action_name="navigate_to_pose"
+                       publish_zero_cmd_vel="true"
+                       enable_instant_resurrect="true"
+                       force_instant_resurrect="false"
+                       min_gold_reserve="0"
+                       max_instant_resurrect_cost="1000"
+                       instant_revive_remain_time_sec="120"
+                       revive_when_outpost_down="true"
+                       base_crisis_hp="5000"
+                       cmd_publish_rate_hz="2.0"
+                       sentry_cmd_out="{sentry_cmd}"/>
+
+        <!-- 4. 存活状态：比赛中(4)执行自由追击战术，否则回起点(0,0) -->
+        <WhileDoElse name="MatchStageGate">
+          <IsGameTime message="{game_progress}"
+                      game_progress="4"/>
+          <ReactiveSequence>
+            <!-- 4.1 姿态切换（与原 RMUC_LEFT 保持一致） -->
+            <WhileDoElse>
+              <IsFortressDetected message="{is_fortress}"/>
+              <PoseSwitch Defend="0"
+                          Attack="1"
+                          Run="0"/>
+              <WhileDoElse>
+                <IsBattleStatus message="{is_battling}"/>
+                <PoseSwitch Defend="1"
+                            Attack="0"
+                            Run="0"/>
+                <PoseSwitch Defend="0"
+                            Attack="0"
+                            Run="1"/>
+              </WhileDoElse>
+            </WhileDoElse>
+
+            <!-- 4.2 血量/弹量滞回生存底线（低血或低弹立即打断追击撤回补给区） -->
+            <WhileDoElse>
+              <AsyncSequence>
+                <AsyncFallback>
+                  <IsStatusBest message="{current_hp}"/>
+                  <AsyncSequence>
+                    <Inverter>
+                      <IsRfidDetected message="{is_supply}"/>
+                    </Inverter>
+                    <IsStatusMiddle message="{current_hp}"/>
+                  </AsyncSequence>
+                </AsyncFallback>
+                <IsBulletRestOk message="{bullet_rest}"/>
+              </AsyncSequence>
+
+              <!-- 4.3 自由追击模式：一直以自身当前位姿为动态拴绳中心（6m 警戒圈 + 3.5m 动态步进拴绳），无敌时原地驻留待命 -->
+              <ReactiveFallback name="FreePursuitOrHold">
+                <ReactiveSequence name="FreePursuit_SelfTether">
+                  <CalculateAttackPose name="CalcAttackPose_Self"
+                                       topic_name="calculate_attack_pose"
+                                       message="{global_costmap}"
+                                       tracker_port="{tracker_target}"
+                                       anchor_pose="self"
+                                       sense_radius="6.0"
+                                       move_radius="3.5"
+                                       attack_radius="2.0"
+                                       min_attack_radius="1.2"
+                                       max_attack_radius="4.0"
+                                       radius_step="0.4"
+                                       num_sectors="36"
+                                       cost_threshold="50"
+                                       check_los="true"
+                                       los_obstacle_cost="100"
+                                       lost_timeout_sec="1.0"
+                                       update_deadband="0.3"
+                                       ignore_ids="2;outpost;base"
+                                       robot_base_frame="base_footprint"
+                                       transform_tolerance="0.5"
+                                       visualize="true"
+                                       goal="{attack_pose}"/>
+                  <SendNav2Goal name="PursuitMove_Free"
+                                goal="{attack_pose}"
+                                action_name="navigate_to_pose"
+                                update_threshold="0.3"
+                                min_update_interval="0.25"
+                                hold_on_success="true"/>
+                </ReactiveSequence>
+                <HoldPosition name="HoldCurrentPosition"
+                              nav_action_name="navigate_to_pose"
+                              cmd_vel_topic="cmd_vel"
+                              cancel_nav_on_enter="true"
+                              publish_zero_vel_on_enter="true"/>
+              </ReactiveFallback>
+
+              <!-- 4.4 低血/低弹：强制撤退至补给区 (-1.5, -5.74) -->
+              <SendGoal name="RetreatToSupply"
+                        goal_pose="-1.5;-5.74;0; 0;0;0;1"
+                        action_name="navigate_to_pose"/>
+            </WhileDoElse>
+          </ReactiveSequence>
+
+          <!-- 非比赛阶段：回到起点 (0, 0) -->
+          <SendGoal name="ReturnToStart"
+                    goal_pose="0;0;0; 0;0;0;1"
+                    action_name="navigate_to_pose"/>
+        </WhileDoElse>
+      </WhileDoElse>
+    </ReactiveSequence>
+  </BehaviorTree>
+
+  <!-- Description of Node Models (used by Groot2) -->
+  <TreeNodesModel>
+    <Action ID="AutoResurrect"
+            editable="true">
+      <input_port name="sentry_info"
+                  default="{sentry_info}"/>
+      <input_port name="game_progress"
+                  default="{game_progress}"/>
+      <input_port name="outpost_hp"
+                  default="{outpost_hp}"/>
+      <input_port name="cmd_topic"
+                  default="sentry_cmd"/>
+      <input_port name="cmd_vel_topic"
+                  default="cmd_vel"/>
+      <input_port name="nav_action_name"
+                  default="navigate_to_pose"/>
+      <input_port name="publish_zero_cmd_vel"
+                  default="true"/>
+      <input_port name="enable_instant_resurrect"
+                  default="true"/>
+      <input_port name="force_instant_resurrect"
+                  default="false"/>
+      <input_port name="min_gold_reserve"
+                  default="0"/>
+      <input_port name="max_instant_resurrect_cost"
+                  default="1000"/>
+      <input_port name="instant_revive_remain_time_sec"
+                  default="120"/>
+      <input_port name="revive_when_outpost_down"
+                  default="true"/>
+      <input_port name="base_crisis_hp"
+                  default="5000"/>
+      <input_port name="cmd_publish_rate_hz"
+                  default="2.0"/>
+      <output_port name="sentry_cmd_out"
+                   default="{sentry_cmd}"/>
+    </Action>
+    <Condition ID="CalculateAttackPose"
+               editable="true">
+      <input_port name="topic_name"
+                  default="calculate_attack_pose"/>
+      <input_port name="message"
+                  default="{global_costmap}"/>
+      <input_port name="tracker_port"
+                  default="{tracker_target}"/>
+      <input_port name="anchor_pose"
+                  default="self"/>
+      <input_port name="sense_radius"
+                  default="6.0"/>
+      <input_port name="move_radius"
+                  default="3.5"/>
+      <input_port name="attack_radius"
+                  default="2.0"/>
+      <input_port name="min_attack_radius"
+                  default="1.2"/>
+      <input_port name="max_attack_radius"
+                  default="4.0"/>
+      <input_port name="radius_step"
+                  default="0.4"/>
+      <input_port name="num_sectors"
+                  default="36"/>
+      <input_port name="cost_threshold"
+                  default="50"/>
+      <input_port name="check_los"
+                  default="true"/>
+      <input_port name="los_obstacle_cost"
+                  default="100"/>
+      <input_port name="lost_timeout_sec"
+                  default="1.0"/>
+      <input_port name="update_deadband"
+                  default="0.3"/>
+      <input_port name="ignore_ids"
+                  default="2;outpost;base"/>
+      <input_port name="robot_base_frame"
+                  default="base_footprint"/>
+      <input_port name="transform_tolerance"
+                  default="0.5"/>
+      <input_port name="visualize"
+                  default="true"/>
+      <output_port name="goal"
+                   default="{attack_pose}"/>
+    </Condition>
+    <Action ID="HoldPosition"
+            editable="true">
+      <input_port name="nav_action_name"
+                  default="navigate_to_pose"/>
+      <input_port name="cmd_vel_topic"
+                  default="cmd_vel"/>
+      <input_port name="cancel_nav_on_enter"
+                  default="true"/>
+      <input_port name="publish_zero_vel_on_enter"
+                  default="true"/>
+    </Action>
+    <Condition ID="IsBattleStatus"
+               editable="true">
+      <input_port name="message"
+                  default="{is_battling}"/>
+    </Condition>
+    <Condition ID="IsBulletRestOk"
+               editable="true">
+      <input_port name="message"
+                  default="{bullet_rest}"/>
+    </Condition>
+    <Condition ID="IsDead"
+               editable="true">
+      <input_port name="message"
+                  default="{current_hp}"/>
+      <input_port name="dead_hp_threshold"
+                  default="0"/>
+    </Condition>
+    <Condition ID="IsFortressDetected"
+               editable="true">
+      <input_port name="message"
+                  default="{is_fortress}"/>
+    </Condition>
+    <Condition ID="IsGameTime"
+               editable="true">
+      <input_port name="message"
+                  default="{game_progress}"/>
+      <input_port name="game_progress"
+                  default="4"/>
+    </Condition>
+    <Condition ID="IsOutpostOk"
+               editable="true">
+      <input_port name="message"
+                  default="{outpost_hp}"/>
+    </Condition>
+    <Condition ID="IsRfidDetected"
+               editable="true">
+      <input_port name="message"
+                  default="{is_supply}"/>
+    </Condition>
+    <Condition ID="IsStatusBest"
+               editable="true">
+      <input_port name="message"
+                  default="{current_hp}"/>
+    </Condition>
+    <Condition ID="IsStatusMiddle"
+               editable="true">
+      <input_port name="message"
+                  default="{current_hp}"/>
+    </Condition>
+    <Action ID="PoseSwitch"
+            editable="true">
+      <input_port name="Defend"
+                  default="0"/>
+      <input_port name="Attack"
+                  default="0"/>
+      <input_port name="Run"
+                  default="1"/>
+    </Action>
+    <Action ID="SendGoal"
+            editable="true">
+      <input_port name="goal_pose"
+                  default="0;0;0; 0;0;0;1"/>
+      <input_port name="action_name"
+                  default="navigate_to_pose"/>
+    </Action>
+    <Action ID="SendNav2Goal"
+            editable="true">
+      <input_port name="goal"
+                  default="{attack_pose}"/>
+      <input_port name="action_name"
+                  default="navigate_to_pose"/>
+      <input_port name="update_threshold"
+                  default="0.3"/>
+      <input_port name="min_update_interval"
+                  default="0.25"/>
+      <input_port name="hold_on_success"
+                  default="true"/>
+    </Action>
+    <Action ID="SubBattling"
+            editable="true">
+      <input_port name="topic_name"
+                  default="is_battling"/>
+      <output_port name="is_battling"
+                   default="{is_battling}"/>
+    </Action>
+    <Action ID="SubBulletRest"
+            editable="true">
+      <input_port name="topic_name"
+                  default="bullet_rest"/>
+      <output_port name="bullet_rest"
+                   default="{bullet_rest}"/>
+    </Action>
+    <Action ID="SubCurrentHP"
+            editable="true">
+      <input_port name="topic_name"
+                  default="current_hp"/>
+      <output_port name="current_hp"
+                   default="{current_hp}"/>
+    </Action>
+    <Action ID="SubGameProgress"
+            editable="true">
+      <input_port name="topic_name"
+                  default="game_progress"/>
+      <output_port name="game_progress"
+                   default="{game_progress}"/>
+    </Action>
+    <Action ID="SubGlobalCostmap"
+            editable="true">
+      <input_port name="topic_name"
+                  default="global_costmap/costmap"/>
+      <output_port name="global_costmap"
+                   default="{global_costmap}"/>
+    </Action>
+    <Action ID="SubIsFortress"
+            editable="true">
+      <input_port name="topic_name"
+                  default="is_fortress"/>
+      <output_port name="is_fortress"
+                   default="{is_fortress}"/>
+    </Action>
+    <Action ID="SubIsSupply"
+            editable="true">
+      <input_port name="topic_name"
+                  default="is_supply"/>
+      <output_port name="is_supply"
+                   default="{is_supply}"/>
+    </Action>
+    <Action ID="SubOutpostHP"
+            editable="true">
+      <input_port name="topic_name"
+                  default="outpost_hp"/>
+      <output_port name="outpost_hp"
+                   default="{outpost_hp}"/>
+    </Action>
+    <Action ID="SubSentryInfo"
+            editable="true">
+      <input_port name="topic_name"
+                  default="sentry_info"/>
+      <output_port name="sentry_info"
+                   default="{sentry_info}"/>
+    </Action>
+    <Action ID="SubTarget"
+            editable="true">
+      <input_port name="topic_name"
+                  default="tracker/target"/>
+      <input_port name="timeout_sec"
+                  default="1.0"/>
+      <output_port name="target"
+                   default="{tracker_target}"/>
+    </Action>
+  </TreeNodesModel>
+</root>

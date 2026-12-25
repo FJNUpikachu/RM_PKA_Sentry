@@ -114,7 +114,8 @@ BT::PortsList CalculateAttackPoseAction::providedPorts()
       "tracker_port", "{tracker_target}", "Enemy target port on blackboard"),
     BT::InputPort<std::string>(
       "anchor_pose", "",
-      "Optional guard anchor pose (`x;y` or `x;y;z;qx;qy;qz;qw`). Empty disables tether"),
+      "Optional guard anchor (`x;y`, `x;y;z;qx;qy;qz;qw`, `self` for robot-centered dynamic "
+      "tether, or empty/`none` to disable tether)"),
     BT::InputPort<double>(
       "sense_radius", 6.0, "Guard alert radius around anchor (m). <=0 disables limit"),
     BT::InputPort<double>(
@@ -142,6 +143,24 @@ BT::PortsList CalculateAttackPoseAction::providedPorts()
     BT::OutputPort<PoseStamped>(
       "goal", "{attack_pose}", "Computed pursuit PoseStamped sent to Nav2"),
   };
+}
+
+bool CalculateAttackPoseAction::isSelfAnchorKeyword(const std::string & str)
+{
+  std::string lowered = trim(str);
+  std::transform(lowered.begin(), lowered.end(), lowered.begin(), [](unsigned char c) {
+    return static_cast<char>(std::tolower(c));
+  });
+  return lowered == "self" || lowered == "robot" || lowered == "current";
+}
+
+bool CalculateAttackPoseAction::isNoneAnchorKeyword(const std::string & str)
+{
+  std::string lowered = trim(str);
+  std::transform(lowered.begin(), lowered.end(), lowered.begin(), [](unsigned char c) {
+    return static_cast<char>(std::tolower(c));
+  });
+  return lowered.empty() || lowered == "none" || lowered == "free" || lowered == "off";
 }
 
 bool CalculateAttackPoseAction::parseAnchorString(const std::string & str, Point & out_point)
@@ -194,7 +213,16 @@ CalculateAttackPoseAction::Config CalculateAttackPoseAction::readConfig() const
   Config cfg;
   std::string anchor_str;
   if (getInput("anchor_pose", anchor_str)) {
-    cfg.use_anchor = parseAnchorString(anchor_str, cfg.anchor_point);
+    if (isSelfAnchorKeyword(anchor_str)) {
+      cfg.use_anchor = true;
+      cfg.anchor_is_self = true;
+    } else if (isNoneAnchorKeyword(anchor_str)) {
+      cfg.use_anchor = false;
+      cfg.anchor_is_self = false;
+    } else {
+      cfg.use_anchor = parseAnchorString(anchor_str, cfg.anchor_point);
+      cfg.anchor_is_self = false;
+    }
   }
   getInput("sense_radius", cfg.sense_radius);
   getInput("move_radius", cfg.move_radius);
@@ -550,6 +578,9 @@ bool CalculateAttackPoseAction::searchTetherFallback(
     ev.point.x = cfg.anchor_point.x + ux * r;
     ev.point.y = cfg.anchor_point.y + uy * r;
     ev.point.z = 0.0;
+    if (dist2D(ev.point, enemy) < cfg.min_attack_radius) {
+      continue;
+    }
     ev.feasible = isPointFeasible(ev.point, costmap, cfg, ev.cost);
     if (ev.feasible) {
       ev.has_los = !cfg.check_los ||
@@ -588,7 +619,8 @@ void CalculateAttackPoseAction::publishIdleMarkers(
   }
   const auto now = std::chrono::steady_clock::now();
   const double since_last = std::chrono::duration<double>(now - last_viz_time_).count();
-  if (!force && !viz_was_active_ && since_last < 1.0) {
+  const double min_idle_period = cfg.anchor_is_self ? 0.15 : 1.0;
+  if (!force && !viz_was_active_ && since_last < min_idle_period) {
     return;
   }
   last_viz_time_ = now;
@@ -787,7 +819,7 @@ void CalculateAttackPoseAction::publishActiveMarkers(
 
 BT::NodeStatus CalculateAttackPoseAction::tick()
 {
-  const Config cfg = readConfig();
+  Config cfg = readConfig();
 
   auto global_costmap = getInput<nav_msgs::msg::OccupancyGrid>("message");
   if (!global_costmap || global_costmap->data.empty()) {
@@ -799,6 +831,20 @@ BT::NodeStatus CalculateAttackPoseAction::tick()
 
   const std::string global_frame =
     global_costmap->header.frame_id.empty() ? "map" : global_costmap->header.frame_id;
+
+  PoseStamped robot_pose;
+  const bool has_robot_pose = lookupRobotPose(global_frame, cfg.robot_base_frame, robot_pose);
+  if (cfg.anchor_is_self) {
+    if (!has_robot_pose) {
+      RCLCPP_WARN_THROTTLE(
+        node_->get_logger(), *node_->get_clock(), 2000,
+        "CalculateAttackPose(self-anchor): waiting for robot TF (%s -> %s)",
+        global_frame.c_str(), cfg.robot_base_frame.c_str());
+      return BT::NodeStatus::FAILURE;
+    }
+    cfg.anchor_point = robot_pose.pose.position;
+    cfg.anchor_point.z = 0.0;
+  }
 
   auto tracker_target = getInput<rm_interfaces::msg::Target>("tracker_port");
   if (!tracker_target) {
@@ -855,9 +901,8 @@ BT::NodeStatus CalculateAttackPoseAction::tick()
     }
   }
 
-  // Lookup robot pose in global_frame
-  PoseStamped robot_pose;
-  if (!lookupRobotPose(global_frame, cfg.robot_base_frame, robot_pose)) {
+  // Ensure robot pose in global_frame is available
+  if (!has_robot_pose) {
     RCLCPP_WARN_THROTTLE(
       node_->get_logger(), *node_->get_clock(), 2000,
       "CalculateAttackPose: failed to lookup robot TF (%s -> %s)",

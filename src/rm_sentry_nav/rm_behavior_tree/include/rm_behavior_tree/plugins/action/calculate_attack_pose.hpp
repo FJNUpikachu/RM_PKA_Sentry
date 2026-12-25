@@ -44,6 +44,7 @@ private:
   struct Config
   {
     bool use_anchor = false;
+    bool anchor_is_self = false;
     Point anchor_point;
     double sense_radius = 6.0;
     double sense_exit_hysteresis = 0.5;
@@ -82,6 +83,8 @@ private:
   static std::shared_ptr<SharedTf> getSharedTf(const std::shared_ptr<rclcpp::Node> & node);
 
   Config readConfig() const;
+  static bool isSelfAnchorKeyword(const std::string & str);
+  static bool isNoneAnchorKeyword(const std::string & str);
   static bool parseAnchorString(const std::string & str, Point & out_point);
   static std::unordered_set<std::string> parseIgnoreIds(const std::string & str);
 

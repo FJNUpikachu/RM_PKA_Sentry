@@ -2,7 +2,7 @@
 # 一键联合启动：
 #   1. COD Loopback 仿真端（Pixi / RoboStack Humble: map_server + loopback_simulator）
 #   2. RM_PKA_Sentry 导航栈与 RViz2（系统 ROS 2 Humble: ThetaStar + OmniPidPursuit）
-#   3. 左路追击测试版行为树（RMUC_LEFT_PURSUIT_TEST: 战亡挂起自动复活 + 拴绳多圈 LOS 追击）
+#   3. 追击测试版行为树（默认 RMUC_LEFT_PURSUIT_TEST 左路固定拴绳；加 --free 切为 RMUC_FREE_PURSUIT_TEST 自身动态拴绳自由模式）
 #
 # 保持双环境完全解耦（不修改 PKA 原有 Gazebo / 实车导航配置）；
 # 按 Ctrl+C 或关闭 RViz2 窗口会自动回收全部 3 个进程组，不留僵尸进程。
@@ -22,9 +22,11 @@ usage() {
     cat <<EOF
 用法: bash $(basename "$0") [选项]
 
-一键启动 COD Loopback 仿真 + PKA 导航栈(RViz2) + 左路追击测试版行为树。
+一键启动 COD Loopback 仿真 + PKA 导航栈(RViz2) + 追击测试版行为树。
 
 选项:
+  --free                 启用自由追击模式 (style:=RMUC_FREE_PURSUIT_TEST，以自身为动态拴绳中心 + 无敌原地待命)
+  --left                 启用左路固定锚点拴绳模式 (style:=RMUC_LEFT_PURSUIT_TEST，默认)
   --map <地图名/路径>    指定 COD 仿真地图 (默认: rmuc_2025)
   --style <XML文件名>    指定行为树样式 (默认: RMUC_LEFT_PURSUIT_TEST)
   --cod-dir <目录>       指定 COD_loopback_sim 路径 (默认: ../COD_loopback_sim)
@@ -43,6 +45,14 @@ EOF
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --free)
+            BT_STYLE="RMUC_FREE_PURSUIT_TEST"
+            shift
+            ;;
+        --left|--tethered)
+            BT_STYLE="RMUC_LEFT_PURSUIT_TEST"
+            shift
+            ;;
         --map)
             MAP_NAME="$2"
             shift 2

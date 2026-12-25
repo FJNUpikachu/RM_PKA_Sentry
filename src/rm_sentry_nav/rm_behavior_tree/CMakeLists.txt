@@ -181,6 +181,11 @@ ament_auto_add_library(auto_resurrect SHARED
 )
 add_target_dependencies(auto_resurrect)
 
+ament_auto_add_library(hold_position SHARED 
+    plugins/action/hold_position.cpp
+)
+add_target_dependencies(hold_position)
+
 ament_auto_add_library(print_message SHARED 
     plugins/action/print_message.cpp
 )

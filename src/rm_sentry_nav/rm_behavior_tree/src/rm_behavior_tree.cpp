@@ -64,6 +64,12 @@ int main(int argc, char ** argv)
     std::make_shared<rclcpp::Node>("auto_resurrect_node", sub_node_options));
   params_auto_resurrect.nh = ros_node_handles.back();
 
+  // ★ 新增：为 HoldPosition 创建并传入 ROS Node 句柄（自由模式无敌原地待命）
+  BT::RosNodeParams params_hold_position;
+  ros_node_handles.push_back(
+    std::make_shared<rclcpp::Node>("hold_position_node", sub_node_options));
+  params_hold_position.nh = ros_node_handles.back();
+
 
   // clang-format off
   const std::vector<std::string> msg_update_plugin_libs = {
@@ -122,6 +128,8 @@ int main(int argc, char ** argv)
   RegisterRosNode(factory, BT::SharedLibrary::getOSName("pose_switch"), params_pose_switch);
 
   RegisterRosNode(factory, BT::SharedLibrary::getOSName("auto_resurrect"), params_auto_resurrect);
+
+  RegisterRosNode(factory, BT::SharedLibrary::getOSName("hold_position"), params_hold_position);
 
   auto tree = factory.createTreeFromFile(bt_xml_path);
 
