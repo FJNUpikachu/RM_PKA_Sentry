@@ -205,32 +205,40 @@ bash test/LEFT_PURSUIT/run_referee.sh
   bash test/LEFT_PURSUIT/run_referee.sh --preset dead_instant_endgame --rate 10 --no-interactive
   ```
 
-### 5. 开启敌车目标模拟控制台（终端 5 — 搭配 `LEFT_PURSUIT`）
+### 5. 开启敌车模拟与虚拟云台相机感知控制台（终端 5 — 搭配 `LEFT_PURSUIT` / `--free`）
 ```bash
 cd ~/Sentry_2027/RM_PKA_Sentry
 bash test/LEFT_PURSUIT/run_enemy.sh
 ```
-该脚本以 10 Hz 发布 `/tracker/target`（`rm_interfaces/msg/Target`）和 `/sim_enemy/marker`（RViz 敌车标记），并监听 RViz2 的 `/clicked_point`。
+该脚本**默认开启 `camera` 虚拟相机感知模式**（以 20 Hz 运行，模拟 PKA 实车「下位机云台 360° 旋转扫描 + 自瞄发现即锁头」逻辑）：
+- 订阅 `/map` 栅格地图与哨兵 TF，无目标时云台按 `2.0 rad/s` 自动 360° 旋转扫描，同步发布 `/sim_gimbal/yaw` 驱动 RViz 哨兵 3D 云台模型转动；
+- 仅当敌车同时满足 **距离 ≤ `8.0 m` + 位于云台当前 `57.3°` 视锥内 + `/map` 墙体射线无遮挡（LOS）** 时，才锁定敌车、叠加 PnP 测距噪声并发布 `/tracker/target`（墙后或视野外的敌车不会暴露坐标，丢失后凝视 `1.0 s` 再恢复扫描）；
+- 在 `/sim_enemy/marker` 中实时绘制被墙体截断的 **57° 相机视锥扇形**（青蓝=扫描 / 翠绿=锁定 / 琥珀黄=凝视）与敌车可见性标签（`LOCKED` / `HIDDEN:OCCLUDED` / `HIDDEN:OUT_OF_FOV` / `HIDDEN:OUT_OF_RANGE`），并监听 RViz2 的 `/clicked_point`。
 
 #### 控制台常用预设与操控方式
 - **内置预设（在 `ENEMY>` 输入回车）**：
-  - `auto_demo`：**一键自动串行演示 6 阶段追击场景（约 49 s）**（`near_left → patrol_left → tether_pull → corner_los → flicker → clear`）；
-  - `near_left`（左路近敌）、`patrol_left`（4 航点动态巡逻验证无缝抢占）、`tether_pull`（拉满 3.5 m 拴绳截断）、`corner_los`（障碍侧翼验证 LOS 绕墙）、`out_of_range`（超 6.0 m 警戒距忽略）、`flicker`（间歇丢帧验证 1.0 s 丢帧容忍）、`ignore_eng`（`id=2` 工程豁免）、`near_center`（配合 `outpost 0` 测中路追击）、`clear`（清除目标回锚）。
-- **手动命令**：
+  - `auto_demo`：**一键自动串行演示 6 阶段相机扫描发现、绕墙锁头、掩体失锁与追击场景**；
+  - `near_left`（左路近敌）、`behind_wall`（**新增**：掩体后盲区藏敌 `(8.8, 1.8)`，验证隔墙不穿墙追击）、`patrol_left`（4 航点绕墙巡逻验证锁头跟随与拐角重捕）、`tether_pull`（拉满 3.5 m 拴绳截断）、`corner_los`（障碍侧翼验证 LOS 绕墙）、`out_of_range`（超 6.0 m 警戒距忽略）、`flicker`（间歇丢帧验证 1.0 s 凝视与丢帧容忍）、`ignore_eng`（`id=2` 工程豁免）、`near_center`（中路发现与追击）、`clear`（清除目标恢复扫描）。
+- **手动与虚拟相机调参命令**：
   ```text
   pos 6.0 5.0          # 放置静态敌车到 (6.0, 5.0)
   pos 5.5 5.0 2        # 放置静态敌车并指定 id="2"
   walk 9.5 3.4 0.8     # 以 0.8 m/s 平滑移动到 (9.5, 3.4)
   id 3                 # 修改敌车 ID
-  click teleport       # RViz 点击放敌时瞬移（默认）
-  click walk           # RViz 点击放敌时平滑走过去
+  click teleport|walk  # RViz 点击放敌时瞬移（默认）或平滑走过去
+  sensor camera|god    # 热切换 [虚拟相机扫描发现模式(默认)] 与 [全知上帝直发模式]
+  fov 57.3             # 修改相机水平视场角度数 (默认 57.3°)
+  range 8.0            # 修改相机最大有效视距 m (默认 8.0)
+  scan 2.0             # 修改云台 360° 扫描角速度 rad/s (设 0 可暂停云台旋转)
+  noise 0.03           # 修改相机测距噪声标准差 m (设 0 关闭噪声)
   show / help / q
   ```
-- **RViz2 鼠标点击放敌**：点击 RViz2 顶部工具栏 **`Publish Point`**，在地图任意自由区域左键点击即可实时投放或牵引模拟敌车。
+- **RViz2 鼠标点击放敌**：点击 RViz2 顶部工具栏 **`Publish Point`**，在地图掩体后或视野外左键点击即可放置敌车，直观观察蓝色视锥扫到敌车瞬间变绿锁头并触发追击。
 - **命令行参数示例**：
   ```bash
   bash test/LEFT_PURSUIT/run_enemy.sh --preset auto_demo
-  bash test/LEFT_PURSUIT/run_enemy.sh --preset near_left --click-mode walk --speed 1.0
+  bash test/LEFT_PURSUIT/run_enemy.sh --god --preset near_left   # 切换回旧版全知上帝直发模式
+  bash test/LEFT_PURSUIT/run_enemy.sh --fov 60 --max-range 9.0 --scan-speed 2.5
   ```
 
 ---
