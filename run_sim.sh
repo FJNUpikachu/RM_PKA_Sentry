@@ -79,6 +79,8 @@ export LIBGL_ALWAYS_SOFTWARE="${LIBGL_ALWAYS_SOFTWARE:-${WSL_DISTRO_NAME:+1}}"
 SIM_SHARE="$(ros2 pkg prefix --share sentry_gazebo)"
 MAP_CONFIG="$SIM_SHARE/resource/config/gazebo_maps.yaml"
 WORLD="${NAV_WORLD:-$(python3 -c 'import sys, yaml; print(yaml.safe_load(open(sys.argv[1]))["active_map"])' "$MAP_CONFIG")}"
-echo "[run_sim] Gazebo Classic 地图 $WORLD"
-exec ros2 launch mbot_gazebo mbot_3d_lidar_gazebo.launch.py "map_name:=$WORLD" \
+SIM_PROFILE="${NAV_SIM_PROFILE:-sentry}"
+echo "[run_sim] Gazebo Classic 模式=$SIM_PROFILE 地图=$WORLD"
+exec ros2 launch sentry_gazebo sentry_classic_gazebo.launch.py \
+    "sim_profile:=$SIM_PROFILE" "map_name:=$WORLD" \
     "gui:=${NAV_SIM_GUI:-true}" "nav_namespace:=${NAV_NAMESPACE:-red_standard_robot1}"

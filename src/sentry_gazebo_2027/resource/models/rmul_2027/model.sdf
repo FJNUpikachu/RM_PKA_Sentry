@@ -1,0 +1,33 @@
+<?xml version='1.0'?>
+<sdf version='1.7'>
+  <model name='rmul_2027'>
+    <static>true</static>
+    <link name='field'>
+      <!-- 原始网格：毫米、Y 朝上、比赛面朝 -Y。转成 Z 朝上后平移 0.42，使地面 z=0（高地 0.2，围墙 0.4） -->
+      <pose>0 0 0.42 -1.57079632679 0 0</pose>
+      <visual name='visual'>
+        <geometry>
+          <mesh>
+            <uri>model://rmul_2027/meshes/rmul_2027.stl</uri>
+            <scale>0.001 0.001 0.001</scale>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.7 0.7 0.7 1</ambient>
+          <diffuse>0.7 0.7 0.7 1</diffuse>
+          <specular>0.1 0.1 0.1 1</specular>
+        </material>
+      </visual>
+      <!-- 碰撞用去掉地面图案的网格（meshes/rmul_2027_collision.stl，由 rmul_2027.stl 删掉 0.5~12 mm 高的薄层三角形生成）：
+           图案侧面是 1~11 mm 的竖直小台阶，球形轮子会卡死在上面 -->
+      <collision name='collision'>
+        <geometry>
+          <mesh>
+            <uri>model://rmul_2027/meshes/rmul_2027_collision.stl</uri>
+            <scale>0.001 0.001 0.001</scale>
+          </mesh>
+        </geometry>
+      </collision>
+    </link>
+  </model>
+</sdf>
