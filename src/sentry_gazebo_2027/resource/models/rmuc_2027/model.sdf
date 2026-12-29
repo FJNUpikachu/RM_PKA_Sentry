@@ -1,0 +1,33 @@
+<?xml version='1.0'?>
+<sdf version='1.7'>
+  <model name='rmuc_2027'>
+    <static>true</static>
+    <link name='field'>
+      <!-- 原始网格：米、Z 朝上，包围盒 x=[-9.8760, 18.1240], y=[-3.7197, 12.2835], 边缘地面 z=1.5079（中脊微微拱起至 +0.21m）。
+           平移 (+9.8760, +3.7197, -1.5079) 对齐至 [0, 28] x [0, 16]，边缘地面 z=0 -->
+      <pose>9.8760 3.7197 -1.5079 0 0 0</pose>
+      <visual name='visual'>
+        <geometry>
+          <mesh>
+            <uri>model://rmuc_2027/meshes/rmuc_2027.stl</uri>
+            <scale>1 1 1</scale>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.65 0.65 0.65 1</ambient>
+          <diffuse>0.72 0.72 0.72 1</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <!-- 碰撞用减面清洗后的网格（meshes/rmuc_2027_collision.stl：378,408 面 -> 29,148 面，移除退化面与 <3cm 装饰碎件） -->
+      <collision name='collision'>
+        <geometry>
+          <mesh>
+            <uri>model://rmuc_2027/meshes/rmuc_2027_collision.stl</uri>
+            <scale>1 1 1</scale>
+          </mesh>
+        </geometry>
+      </collision>
+    </link>
+  </model>
+</sdf>

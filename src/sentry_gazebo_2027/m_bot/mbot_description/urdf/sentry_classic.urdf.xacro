@@ -1,0 +1,329 @@
+<?xml version="1.0"?>
+<!-- Gazebo Classic 11 过洞缩头哨兵模型（机械结构与网格源自 WUST-RM RM_9.2）。
+     TF 树以 base_footprint -> base_link -> gimbal_yaw 衔接导航栈（无多父节点冲突），
+     gimbal_yaw (+X 朝枪口前方) 下挂 chassis (L1~L4 四全向球轮)、四连杆缩头机构 (2/1/3_Link)
+     以及斜置 Livox Mid-360 (livox_frame)。 -->
+<robot name="sentry" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- 质量、惯量与几何参数 -->
+  <xacro:property name="chassis_mass"      value="35.0"/>
+  <xacro:property name="gimbal0_mass"      value="6.0"/>
+  <xacro:property name="gimbal2_mass"      value="0.5"/>
+  <xacro:property name="gimbal1_mass"      value="0.5"/>
+  <xacro:property name="gimbal3_mass"      value="1.5"/>
+  <xacro:property name="wheel_mass"        value="1.0"/>
+  <xacro:property name="body_inertia_scale" value="2.0"/>
+  <xacro:property name="min_link_inertia"   value="0.015"/>
+  <xacro:property name="gimbal_yaw_zero"   value="2.7116"/>
+  <xacro:property name="gimbal_yaw_height" value="0.124"/>
+  <xacro:property name="wheel_radius"      value="0.076"/>
+  <xacro:property name="body_mu"           value="0.02"/>
+  <xacro:property name="wheel_offset"      value="0.18491"/>
+  <xacro:property name="wheel_max_torque"  value="9.0"/>
+  <xacro:property name="wheel_max_speed"   value="80.0"/>
+  <xacro:property name="wheel_mu_axial"    value="0.005"/>
+  <xacro:property name="wheel_mu_drive"    value="1.2"/>
+
+  <!-- Mid-360 相对 gimbal_yaw 的安装位姿（点云与运动学 IMU 共用 livox_frame） -->
+  <xacro:property name="mid360_x"     value="0.121838"/>
+  <xacro:property name="mid360_y"     value="-0.123734"/>
+  <xacro:property name="mid360_z"     value="0.105"/>
+  <xacro:property name="mid360_roll"  value="0.67"/>
+  <xacro:property name="mid360_pitch" value="0.0"/>
+  <xacro:property name="mid360_yaw"   value="0.78"/>
+  <xacro:property name="mid360_xyz"   value="${mid360_x} ${mid360_y} ${mid360_z}"/>
+  <xacro:property name="mid360_rpy"   value="${mid360_roll} ${mid360_pitch} ${mid360_yaw}"/>
+
+  <xacro:macro name="cylinder_body" params="m xyz r l scale:=${body_inertia_scale} collision:=true">
+    <inertial>
+      <origin xyz="${xyz}" rpy="0 0 0"/>
+      <mass value="${m}"/>
+      <inertia ixx="${scale*m*(3*r*r+l*l)/12}" ixy="0" ixz="0"
+               iyy="${scale*m*(3*r*r+l*l)/12}" iyz="0"
+               izz="${scale*m*r*r/2}"/>
+    </inertial>
+    <xacro:if value="${collision}">
+      <collision>
+        <origin xyz="${xyz}" rpy="0 0 0"/>
+        <geometry><cylinder radius="${r}" length="${l}"/></geometry>
+      </collision>
+    </xacro:if>
+  </xacro:macro>
+
+  <xacro:macro name="chassis_corner" params="x y">
+    <collision>
+      <origin xyz="${x} ${y} 0.081"/>
+      <geometry><cylinder radius="0.090" length="0.080"/></geometry>
+    </collision>
+  </xacro:macro>
+
+  <xacro:macro name="box_inertial" params="m xyz x y z min_i:=${min_link_inertia}">
+    <inertial>
+      <origin xyz="${xyz}" rpy="0 0 0"/>
+      <mass value="${m}"/>
+      <inertia ixx="${max(m*(y*y+z*z)/12, min_i)}" ixy="0" ixz="0"
+               iyy="${max(m*(x*x+z*z)/12, min_i)}" iyz="0"
+               izz="${max(m*(x*x+y*y)/12, min_i)}"/>
+    </inertial>
+  </xacro:macro>
+
+  <xacro:macro name="omni_wheel" params="prefix sx sy mesh_rpy">
+    <joint name="${prefix}_JOINT" type="continuous">
+      <origin xyz="${sx*wheel_offset} ${sy*wheel_offset} 0.04835" rpy="0 0 ${atan2(sy,sx)}"/>
+      <parent link="chassis"/>
+      <child link="${prefix}_Link"/>
+      <axis xyz="-1 0 0"/>
+      <limit effort="${wheel_max_torque}" velocity="${wheel_max_speed}"/>
+      <dynamics damping="0.005" friction="0"/>
+    </joint>
+    <link name="${prefix}_Link">
+      <inertial>
+        <mass value="${wheel_mass}"/>
+        <inertia ixx="0.008" ixy="0" ixz="0" iyy="0.008" iyz="0" izz="0.008"/>
+      </inertial>
+      <collision>
+        <geometry><sphere radius="${wheel_radius}"/></geometry>
+      </collision>
+      <visual>
+        <origin xyz="-0.025 0 0" rpy="${mesh_rpy}"/>
+        <geometry><mesh filename="package://mbot_description/sentry/meshes/${prefix}_Link.STL"/></geometry>
+        <material name="${prefix}_Link_mat"><color rgba="0.1 0.1 0.1 1"/></material>
+      </visual>
+      <visual name="${prefix}_stripe">
+        <origin xyz="0.033 0 0.042"/>
+        <geometry><box size="0.004 0.014 0.056"/></geometry>
+        <material name="${prefix}_yellow"><color rgba="1 0.85 0 1"/></material>
+      </visual>
+    </link>
+    <gazebo reference="${prefix}_Link">
+      <fdir1>1 0 0</fdir1>
+      <mu1>${wheel_mu_axial}</mu1>
+      <mu2>${wheel_mu_drive}</mu2>
+    </gazebo>
+  </xacro:macro>
+
+  <!-- ===== 导航 TF 根衔接：base_footprint (地面) -> base_link -> gimbal_yaw (z=0.124 m) ===== -->
+  <link name="base_footprint"/>
+  <joint name="base_footprint_to_base_link" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+  <link name="base_link"/>
+  <joint name="base_link_to_gimbal_yaw" type="fixed">
+    <parent link="base_link"/>
+    <child link="gimbal_yaw"/>
+    <origin xyz="0 0 ${gimbal_yaw_height}" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ===== 大 Yaw 平台 gimbal_yaw ===== -->
+  <link name="gimbal_yaw">
+    <xacro:cylinder_body m="${gimbal0_mass}" xyz="-0.039775 -0.014763 0.020" r="0.21" l="0.080"/>
+    <visual>
+      <origin xyz="0 0 -0.096" rpy="0 0 ${gimbal_yaw_zero}"/>
+      <geometry><mesh filename="package://mbot_description/sentry/meshes/0_Link.STL"/></geometry>
+      <material name="gimbal_yaw_mat"><color rgba="0.929 0.929 0.929 1"/></material>
+    </visual>
+  </link>
+  <gazebo reference="gimbal_yaw">
+    <mu1>${body_mu}</mu1>
+    <mu2>${body_mu}</mu2>
+  </gazebo>
+
+  <!-- ===== 下部底盘 chassis ===== -->
+  <link name="chassis">
+    <xacro:cylinder_body m="${chassis_mass}" xyz="-0.00016203 -0.0017341 0.081" r="0.25" l="0.080" collision="false"/>
+    <collision>
+      <origin xyz="0 0 0.07"/>
+      <geometry><box size="0.580 0.400 0.080"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="0 0 0.081"/>
+      <geometry><box size="0.400 0.580 0.080"/></geometry>
+    </collision>
+    <xacro:chassis_corner x="0.2" y="0.2"/>
+    <xacro:chassis_corner x="0.2" y="-0.2"/>
+    <xacro:chassis_corner x="-0.2" y="0.2"/>
+    <xacro:chassis_corner x="-0.2" y="-0.2"/>
+    <visual>
+      <origin xyz="-0.00016203 -0.0017341 -0.049" rpy="0 0 0"/>
+      <geometry><mesh filename="package://mbot_description/sentry/meshes/base_link.STL"/></geometry>
+      <material name="chassis_mat"><color rgba="1 1 1 1"/></material>
+    </visual>
+  </link>
+  <gazebo reference="chassis">
+    <mu1>${body_mu}</mu1>
+    <mu2>${body_mu}</mu2>
+  </gazebo>
+  <joint name="chassis_joint" type="continuous">
+    <origin xyz="0 0 -0.096" rpy="0 0 0"/>
+    <parent link="gimbal_yaw"/>
+    <child link="chassis"/>
+    <axis xyz="0 0 -1"/>
+    <limit effort="150" velocity="20"/>
+    <dynamics damping="0.8" friction="0.0"/>
+  </joint>
+
+  <xacro:omni_wheel prefix="L1" sx="-1" sy="1"  mesh_rpy="${pi} ${-pi/2} 0"/>
+  <xacro:omni_wheel prefix="L2" sx="1"  sy="1"  mesh_rpy="0 ${pi/2} 0"/>
+  <xacro:omni_wheel prefix="L3" sx="1"  sy="-1" mesh_rpy="0 ${pi/2} 0"/>
+  <xacro:omni_wheel prefix="L4" sx="-1" sy="-1" mesh_rpy="${pi} ${-pi/2} 0"/>
+
+  <!-- ===== 云台四连杆缩头机构（展开顶高 0.309 m / 折叠顶高 0.234 m） ===== -->
+  <link name="2_Link">
+    <xacro:box_inertial m="${gimbal2_mass}" xyz="0.034 0.047 0.013" x="0.131" y="0.156" z="0.056"/>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://mbot_description/sentry/meshes/2_Link.STL"/></geometry>
+      <material name="2_Link_mat"><color rgba="0.082 0.082 0.082 1"/></material>
+    </visual>
+  </link>
+  <joint name="2_joint" type="revolute">
+    <origin xyz="0.148172 -0.000134 0.01685" rpy="0 0 ${gimbal_yaw_zero}"/>
+    <parent link="gimbal_yaw"/>
+    <child link="2_Link"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.05" upper="0.05" effort="300" velocity="5"/>
+    <dynamics damping="2.0" friction="0.0"/>
+  </joint>
+
+  <link name="1_Link">
+    <xacro:box_inertial m="${gimbal1_mass}" xyz="0.029 0.061 -0.04" x="0.107" y="0.172" z="0.167"/>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://mbot_description/sentry/meshes/1_Link.STL"/></geometry>
+      <material name="1_Link_mat"><color rgba="0.929 0.929 0.929 1"/></material>
+    </visual>
+  </link>
+  <joint name="1_joint" type="revolute">
+    <origin xyz="0.031859 0.062468 0.015" rpy="-1.1408 -1.5708 0"/>
+    <parent link="2_Link"/>
+    <child link="1_Link"/>
+    <axis xyz="0 0 -1"/>
+    <limit lower="-0.02" upper="1.02" effort="300" velocity="5"/>
+    <dynamics damping="2.0" friction="0.0"/>
+  </joint>
+
+  <link name="3_Link">
+    <xacro:box_inertial m="${gimbal3_mass}" xyz="0.004 -0.091 0.048" x="0.057" y="0.288" z="0.168"/>
+    <collision>
+      <origin xyz="-0.015 -0.100 0.048" rpy="0 0 0"/>
+      <geometry><box size="0.036 0.240 0.130"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://mbot_description/sentry/meshes/3_Link.STL"/></geometry>
+      <material name="3_Link_mat"><color rgba="0.929 0.929 0.929 1"/></material>
+    </visual>
+  </link>
+  <gazebo reference="3_Link">
+    <mu1>${body_mu}</mu1>
+    <mu2>${body_mu}</mu2>
+  </gazebo>
+  <joint name="3_joint" type="revolute">
+    <origin xyz="0.054117 0.1182 -0.0065" rpy="-3.1416 0 3.1416"/>
+    <parent link="1_Link"/>
+    <child link="3_Link"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-1.02" upper="0.02" effort="300" velocity="5"/>
+    <dynamics damping="2.0" friction="0.0"/>
+  </joint>
+
+  <!-- ===== Livox Mid-360（无碰撞体，防过 0.25 m 矮洞蹭顶） ===== -->
+  <link name="livox_frame">
+    <inertial>
+      <origin xyz="0 0 0.02" rpy="0 0 0"/>
+      <mass value="0.005"/>
+      <inertia ixx="0.0000021667" ixy="0.0" ixz="0.0" iyy="0.0000021667" iyz="0.0" izz="0.000004"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 3.14159265359"/>
+      <geometry><mesh filename="package://mbot_description/sentry/meshes/mid360.dae"/></geometry>
+    </visual>
+  </link>
+  <joint name="livox_joint" type="fixed">
+    <parent link="gimbal_yaw"/>
+    <child link="livox_frame"/>
+    <origin xyz="${mid360_xyz}" rpy="${mid360_rpy}"/>
+  </joint>
+
+  <!-- Gazebo Classic 稠密球面 ray 传感器，输出 /_sim/mid360_raw_points 供 livox_mid360_sim_node 花瓣重采样 -->
+  <gazebo reference="livox_frame">
+    <sensor name="mid360_lidar" type="ray">
+      <pose>0 0 0.03 0 0 0</pose>
+      <always_on>true</always_on>
+      <visualize>false</visualize>
+      <update_rate>10</update_rate>
+      <ray>
+        <scan>
+          <horizontal>
+            <samples>720</samples>
+            <resolution>1</resolution>
+            <min_angle>-3.14159265359</min_angle>
+            <max_angle>3.14159265359</max_angle>
+          </horizontal>
+          <vertical>
+            <samples>48</samples>
+            <resolution>1</resolution>
+            <min_angle>-0.12217304764</min_angle>
+            <max_angle>0.90757121104</max_angle>
+          </vertical>
+        </scan>
+        <range>
+          <min>0.1</min>
+          <max>40.0</max>
+          <resolution>0.01</resolution>
+        </range>
+      </ray>
+      <plugin name="mid360_raw_lidar_ros2" filename="libgazebo_ros_velodyne_laser.so">
+        <ros><namespace>/</namespace></ros>
+        <topic_name>/_sim/mid360_raw_points</topic_name>
+        <frame_name>livox_frame</frame_name>
+        <organize_cloud>false</organize_cloud>
+        <rolling_scan>false</rolling_scan>
+        <min_range>0.1</min_range>
+        <max_range>40.0</max_range>
+      </plugin>
+    </sensor>
+  </gazebo>
+
+  <!-- ===== Gazebo Classic 原生插件：底盘/大 Yaw/缩头驱动 + 200 Hz 运动学 IMU ===== -->
+  <gazebo>
+    <plugin name="sentry_drive_ros2" filename="libgazebo_ros_sentry_drive.so">
+      <ros><namespace>/</namespace></ros>
+      <cmd_topic>/cmd_vel</cmd_topic>
+      <fold_topic>/fold</fold_topic>
+      <joint_state_topic>/joint_states</joint_state_topic>
+      <yaw_joint>chassis_joint</yaw_joint>
+      <root_link>base_footprint</root_link>
+      <max_linear_vel>3.5</max_linear_vel>
+      <max_angular_vel>10.0</max_angular_vel>
+      <max_linear_acc>6.0</max_linear_acc>
+      <max_angular_acc>12.0</max_angular_acc>
+      <cmd_timeout>0.5</cmd_timeout>
+      <wheel_radius>${wheel_radius}</wheel_radius>
+      <wheel_arm>${sqrt(2)*wheel_offset}</wheel_arm>
+      <yaw_kp>8.0</yaw_kp>
+      <yaw_max_vel>4.0</yaw_max_vel>
+      <yaw_max_acc>12.0</yaw_max_acc>
+      <fold_kp>15.0</fold_kp>
+      <fold_max_vel>1.5</fold_max_vel>
+      <joint_state_publish_frequency>100.0</joint_state_publish_frequency>
+    </plugin>
+  </gazebo>
+
+  <gazebo>
+    <plugin name="sentry_kinematic_imu_ros2" filename="libgazebo_ros_kinematic_imu.so">
+      <ros><namespace>/</namespace></ros>
+      <link>base_footprint</link>
+      <imu_pose>${mid360_x} ${mid360_y} ${gimbal_yaw_height + mid360_z} ${mid360_rpy}</imu_pose>
+      <topic>/_sim/mid360_raw_imu</topic>
+      <frame_id>livox_frame</frame_id>
+      <update_rate>200.0</update_rate>
+      <gravity>9.81</gravity>
+      <accel_noise>0.0</accel_noise>
+      <gyro_noise>0.0</gyro_noise>
+    </plugin>
+  </gazebo>
+
+</robot>
