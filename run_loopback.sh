@@ -27,7 +27,7 @@ usage() {
 
 选项:
   --rmuc                 启用 RMUC 2027 超级对抗赛模式 (map:=rmuc_2025, style:=RMUC_2027，默认；前哨存活左路拴绳 / 前哨倒切自由追击)
-  --rmul                 启用 RMUL 2027 联盟赛模式 (map:=rmul_2026, style:=RMUL_2027，中心绿框巡逻 + 20%/5%→90%滞回回补 + x<=7.70 围栏追击)
+  --rmul                 启用 RMUL 2027 联盟赛模式 (map:=rmul_2027, style:=RMUL_2027，中心绿框巡逻 + 无补弹 + 低血/复活/虚弱回补 + x<=7.75 围栏追击)
   --map <地图名/路径>    指定 COD 仿真地图 (默认: rmuc_2025)
   --style <XML文件名>    指定行为树样式 (默认: RMUC_2027)
   --cod-dir <目录>       指定 COD_loopback_sim 路径 (默认: ../COD_loopback_sim)
@@ -53,7 +53,7 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         --rmul)
-            MAP_NAME="rmul_2026"
+            MAP_NAME="rmul_2027"
             BT_STYLE="RMUL_2027"
             SIM_PROFILE="RMUL_2027"
             shift

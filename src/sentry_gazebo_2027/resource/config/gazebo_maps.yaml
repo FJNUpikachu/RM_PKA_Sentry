@@ -15,9 +15,9 @@ maps:
   rmul_2027:
     model: rmul_2027
     robot_pose:
-      x: 4.0
-      y: 4.0
-      z: 0.22
+      x: 1.55
+      y: 7.30
+      z: 0.02
       yaw: 0.0
 
   rmuc_2024:
