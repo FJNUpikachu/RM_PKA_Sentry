@@ -35,6 +35,21 @@ command -v ros2 >/dev/null 2>&1 || { echo "ros2 command is unavailable." >&2; ex
 SIM_SHARE="$(ros2 pkg prefix --share sentry_gazebo)"
 WORLD="${NAV_WORLD:-$(python3 -c 'import sys, yaml; print(yaml.safe_load(open(sys.argv[1]))["active_map"])' "$SIM_SHARE/resource/config/gazebo_maps.yaml")}"
 NAV_SHARE="$(ros2 pkg prefix --share pb2025_nav_bringup)"
+SIM_PROFILE="${NAV_SIM_PROFILE:-sentry}"
+case "${SIM_PROFILE,,}" in
+    sentry)
+        PARAMS_FILE="${NAV_PARAMS_FILE:-$NAV_SHARE/config/simulation/nav2_params_sentry.yaml}"
+        WAIT_TOPICS=$'/clock rosgraph_msgs/msg/Clock clock\n/livox/imu sensor_msgs/msg/Imu header\n/livox/lidar sensor_msgs/msg/PointCloud2 header'
+        ;;
+    mecanum)
+        PARAMS_FILE="${NAV_PARAMS_FILE:-$NAV_SHARE/config/simulation/nav2_params.yaml}"
+        WAIT_TOPICS=$'/clock rosgraph_msgs/msg/Clock clock\n/mbot/imu/data sensor_msgs/msg/Imu header\n/mbot/velodyne_points sensor_msgs/msg/PointCloud2 header'
+        ;;
+    *)
+        echo "[sim_nav] 未知 NAV_SIM_PROFILE=$SIM_PROFILE，仅支持 sentry 或 mecanum。" >&2
+        exit 1
+        ;;
+esac
 MAPPING="${NAV_MAPPING:-false}"
 RELOCALIZATION="${NAV_RELOCALIZATION:-false}"
 mapping_args=()
@@ -45,14 +60,14 @@ case "${MAPPING,,}" in
             exit 1
         fi
         mapping_args+=("mapping_pcd_file:=${NAV_MAPPING_PCD_FILE:-$SCRIPT_DIR/sim_map.pcd}")
-        echo "[sim_nav] 正在启动 $WORLD 的仿真建图"
+        echo "[sim_nav] 正在启动 $WORLD 的仿真建图 (profile=$SIM_PROFILE)"
         ;;
     false|0)
         if [[ ! -f "$NAV_SHARE/map/simulation/$WORLD.yaml" || ! -f "$NAV_SHARE/map/simulation/$WORLD.pgm" ]]; then
-            echo "[sim_nav] 找不到 $WORLD 的导航栅格地图，请与 run_sim.sh 使用同一个 NAV_WORLD。" >&2
+            echo "[sim_nav] 找不到 $WORLD 的导航栅格地图，请先用 sim_mapping.sh 建图或指定已有地图的 NAV_WORLD。" >&2
             exit 1
         fi
-        echo "[sim_nav] 正在加载 $WORLD 的导航地图"
+        echo "[sim_nav] 正在加载 $WORLD 的导航地图 (profile=$SIM_PROFILE)"
         ;;
     *)
         echo "[sim_nav] NAV_MAPPING 需为 true、false、1 或 0。" >&2
@@ -62,18 +77,16 @@ esac
 
 # Wait until Gazebo has spawned the robot and started publishing sensor data.
 while read -r topic type field; do
+    [[ -z "$topic" ]] && continue
     if ! timeout 60 ros2 topic echo --once --qos-profile sensor_data "$topic" "$type" --field "$field" </dev/null >/dev/null 2>&1; then
         echo "[sim_nav] 未收到 $topic，已停止启动导航。请确认 run_sim.sh 仍在运行且 Gazebo 正在步进。" >&2
         exit 1
     fi
-done <<'TOPICS'
-/clock rosgraph_msgs/msg/Clock clock
-/mbot/imu/data sensor_msgs/msg/Imu header
-/mbot/velodyne_points sensor_msgs/msg/PointCloud2 header
-TOPICS
+done <<< "$WAIT_TOPICS"
 
 exec ros2 launch pb2025_nav_bringup rm_sentry_simulation_launch.py \
     "world:=$WORLD" "namespace:=${NAV_NAMESPACE:-red_standard_robot1}" \
+    "params_file:=$PARAMS_FILE" \
     "use_rviz:=${NAV_USE_RVIZ:-true}" "relocalization:=$RELOCALIZATION" \
     "mapping:=$MAPPING" "use_composition:=${NAV_USE_COMPOSITION:-false}" \
     "${mapping_args[@]}"
