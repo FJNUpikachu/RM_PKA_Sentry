@@ -258,6 +258,12 @@ BT::NodeStatus AutoResurrect::onStart()
   has_published_cmd_ = false;
   last_decision_ = DecisionMode::WAIT_COUNTDOWN;
 
+  bool in_match = true;
+  if (auto gp_msg = getInput<rm_interfaces::msg::GameProgress>("game_progress")) {
+    in_match = (gp_msg->game_progress == 4);
+  }
+  died_in_match_ = in_match;
+
   cancelAllNavGoals();
 
   bool publish_zero_cmd_vel = true;
@@ -283,6 +289,14 @@ BT::NodeStatus AutoResurrect::onRunning()
   }
 
   callback_executor_.spin_some();
+
+  if (!died_in_match_) {
+    if (auto gp_msg = getInput<rm_interfaces::msg::GameProgress>("game_progress")) {
+      if (gp_msg->game_progress == 4) {
+        died_in_match_ = true;
+      }
+    }
+  }
 
   bool publish_zero_cmd_vel = true;
   getInput("publish_zero_cmd_vel", publish_zero_cmd_vel);
@@ -318,14 +332,24 @@ void AutoResurrect::onHalted()
   last_sent_cmd_ = clear_cmd;
   has_published_cmd_ = false;
 
+  bool current_in_match = true;
+  if (auto gp_msg = getInput<rm_interfaces::msg::GameProgress>("game_progress")) {
+    current_in_match = (gp_msg->game_progress == 4);
+  }
+  if (rclcpp::ok() && died_in_match_ && current_in_match) {
+    ++revive_count_;
+    setOutput("revive_count", revive_count_);
+  }
+  died_in_match_ = false;
+
   if (auto node = node_.lock()) {
     const double dead_duration =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - death_start_time_).count();
     RCLCPP_INFO(
       node->get_logger(),
-      "AutoResurrect: sentry REVIVED after %.2f s (last_mode=%s) -> cleared 0x0120 resurrect "
-      "bits (raw=0x%08X) and resuming combat tree.",
-      dead_duration, decisionModeToString(last_decision_), clear_cmd.raw_cmd);
+      "AutoResurrect: sentry REVIVED after %.2f s (last_mode=%s, revive_count=%d) -> cleared "
+      "0x0120 resurrect bits (raw=0x%08X) and resuming combat tree.",
+      dead_duration, decisionModeToString(last_decision_), revive_count_, clear_cmd.raw_cmd);
   }
 }
 

@@ -36,7 +36,7 @@
         │   ├── run_bt.sh              # 启动 RMUC_2027 行为树
         │   ├── run_referee.sh         # 启动 RMUC 裁判系统闭环模拟控制台 (pub_referee.py)
         │   └── run_enemy.sh           # 启动 RMUC 模拟敌车与虚拟相机控制台 (sim_enemy.py)
-        └── RMUL_2027/                 # RMUL_2027.xml（中心绿框巡逻 + 20%/5%→90%滞回回补 + x<=7.70 围栏追击）
+        └── RMUL_2027/                 # RMUL_2027.xml（中心绿框巡逻 + 低血<20%及复活/虚弱赴补给点解虚弱且hp>90% + x<=7.70 围栏追击）
             ├── run_bt.sh              # 启动 RMUL_2027 行为树
             ├── run_referee.sh         # 启动 RMUL 裁判系统闭环模拟控制台 (pub_referee.py)
             └── run_enemy.sh           # 启动 RMUL 模拟敌车与虚拟相机控制台 (sim_enemy.py)
@@ -127,7 +127,7 @@ bash run_loopback_pursuit.sh
 - **常用可选参数**：
   ```bash
   bash run_loopback_pursuit.sh --rmuc           # RMUC 2027 模式（默认：map:=rmuc_2025 + style:=RMUC_2027，前哨存活左路拴绳 / 前哨倒切自由追击）
-  bash run_loopback_pursuit.sh --rmul           # RMUL 2027 模式（map:=rmul_2026 + style:=RMUL_2027，中心绿框巡逻 + 20%/5%→90%滞回回补 + x<=7.70 围栏追击）
+  bash run_loopback_pursuit.sh --rmul           # RMUL 2027 模式（map:=rmul_2026 + style:=RMUL_2027，中心绿框巡逻 + 无补弹 + 低血/复活/虚弱回补至hp>90%且解虚弱 + x<=7.70 围栏追击）
   bash run_loopback_pursuit.sh --map rmuc_2025 --style RMUC_2027
   bash run_loopback_pursuit.sh --no-rviz        # 无头模式（不启动 RViz2）
   bash run_loopback_pursuit.sh --all-logs       # 前台同时滚动 Loopback / NAV / BT 三路日志
@@ -168,7 +168,7 @@ bash loopback_sim/run_pka_loopback_nav.sh
 | 行为树版本 | 对应 XML | 启动指令 | 功能说明 |
 | :--- | :--- | :--- | :--- |
 | **RMUC 2027 融合追击版（默认）** | `RMUC_2027.xml` | `bash loopback_BT_sim/RMUC_2027/run_bt.sh` | **单树按前哨站自动切换**：前哨存活走左路 `(7.2, 4.7)` 固定锚点拴绳追击（失锁 `3.5 m` 拴绳内探查 + `1.5 s` 扫描回左锚）；前哨被毁自动切自由追击（`anchor_pose="self"` 自身动态拴绳 + 失锁赴敌最后坐标扫描 `1.5 s` 返回失锁瞬间自身坐标 + `HoldPosition` 待命）；保留低血/弹回补给、姿态切换与 2027 战亡复活 |
-| **RMUL 2027 联盟赛版** | `RMUL_2027.xml` | `bash loopback_BT_sim/RMUL_2027/run_bt.sh` | **3V3 联盟赛策略**：赛前始终回原点 `(0, 0)`；开赛直占场地中心控制区 `(4.8, -2.4)` 后沿绿框四角闭环巡逻；血量 `<20%` 或弹药 `<5%` 撤回补给区 `(0, 0)` 直至恢复 `>=90%`；接入中心 `3.0 m` 拴绳追击 + 失锁 `1.5 s` 探查回归，并以 `x <= 7.70` 半平面围栏禁止进入敌方补给区半场 |
+| **RMUL 2027 联盟赛版** | `RMUL_2027.xml` | `bash loopback_BT_sim/RMUL_2027/run_bt.sh` | **3V3 联盟赛策略（对齐 RMUL 2027 V1.0.0 规则）**：赛前/赛后始终回原点 `(0, 0)`；开赛直占场地中心控制区 `(4.8, -2.4)` 后沿绿框四角闭环巡逻；**已删除补弹行为**（局内不可增弹），血量 `<20%`、战亡自动复活后（20% 血 + 虚弱）或任意时刻处于虚弱状态（`is_weakened=true`）均强制前往补给点 `(0, 0)`，直至检测到补给区 RFID 解除虚弱且 `hp > 90%`（`>360`）才重新出发；接入中心 `3.0 m` 拴绳追击 + 失锁 `1.5 s` 探查回归，并以 `x <= 7.70` 半平面围栏禁止进入敌方补给区半场 |
 
 - **Windows 宿主机 Groot2 实时监控**：打开 Groot2 → **Monitor** → 地址填 `localhost`，端口填 **`1667`** → Connect。
 
@@ -181,13 +181,13 @@ cd ~/Sentry_2027/RM_PKA_Sentry
 # RMUC 2027（含前哨切换、姿态、RM 2027 0x020D <-> 0x0120 战亡自动复活闭环结算）：
 bash loopback_BT_sim/RMUC_2027/run_referee.sh
 
-# RMUL 2027（含 20%/5% -> 90% 滞回补给与免费复活闭环）：
+# RMUL 2027（无补弹；含低血 <20% 回补、自动复活 20% 血+虚弱及补给区踩卡解虚弱闭环）：
 bash loopback_BT_sim/RMUL_2027/run_referee.sh
 ```
 
 #### 控制台常用预设与交互指令（直接输入回车）
 - **RMUC 2027 常用预设**：`pregame`（未开赛回起点）、`attack`（默认开赛满血左路拴绳）、`battle`（交战中血 Defend）、`fortress_pose`（堡垒 RFID Attack）、`outpost_down`（前哨被毁自动切自由追击模式）、`low_hp`（低血撤回补给区）、`supplying`（补给区滞回回血）、`low_bullet`（低弹撤回补给区）。
-- **RMUL 2027 常用预设**：`pregame`、`attack`（占领中心并绿框巡逻）、`low_hp`（`hp=70<20%` 回补）、`supplying_hp`（`80%` 停留）、`low_bullet`（`4%` 回补）、`supplying_bullet`、`recovered`（`95%` 重返中心）、`dead_countdown`、`dead_free`、`endgame`。
+- **RMUL 2027 常用预设**：`pregame`、`attack`（占领中心并绿框巡逻）、`low_hp`（`hp=70<20%` 回补）、`weakened`（满血虚弱强制回补）、`revived_weak`（`hp=80+虚弱` 刚复活状态）、`supplying_hp`（`hp=360` 恰好 `90%` 仍停留）、`recovered`（`hp=380>90%` 且虚弱已解重返中心）、`dead_countdown`（5s 自动复活为 `80 HP + 虚弱`）、`endgame`；支持 `weakened <0|1>`、`supply 1`（自动解虚弱）、`revive [血量]`、`heal <0|1>`（25%/s 自动回血）。
 - **2027 战亡挂起与自动复活闭环预设**：
   - `kill [秒数]`：立即模拟阵亡（`hp=0`）并开启免费复活读秒（默认 `8 s`），行为树立刻取消导航并锁零速，读秒结束后自动发 `0x0120 bit0=1` 免费复活并由模拟裁判结算恢复血量；
   - `dead_countdown` / `dead_free` / `dead_instant_endgame` / `dead_instant_crisis` / `dead_no_gold`（后三项为 RMUC 立即买活策略验证）。

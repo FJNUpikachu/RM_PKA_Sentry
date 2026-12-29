@@ -28,8 +28,14 @@ public:
   {
     return {
       BT::InputPort<rm_interfaces::msg::GameProgress>("message"),
-      BT::InputPort<int>("game_progress")};
+      BT::InputPort<int>("game_progress"),
+      BT::OutputPort<int>(
+        "match_epoch", "Monotonic counter incremented each time target game_progress is entered")};
   }
+
+private:
+  bool was_in_target_ = false;
+  int match_epoch_ = 0;
 };
 }  // namespace rm_behavior_tree
 

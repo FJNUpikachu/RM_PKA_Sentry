@@ -1,9 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-    1. 比赛开始前始终导航到原点 (0, 0)
-    2. 比赛开始后直接导航到场地中心，占领中心控制区；到达控制区且无锁定敌人时，沿绿框闭环巡逻
-    3. 血量 < 20% 或 弹量 < 5% → 返回补给区
-    4. 在补给区停留，直到 血量 >= 90% 且 弹量 >= 90% 才重新前往中心控制区（IsResupplyNeeded 滞回锁存）
+  RMUL_2027.xml —— RoboMaster 2027 高校联盟赛 (RMUL 3V3) 哨兵行为树
+
+  策略（严格对齐 RMUL 2027 V1.0.0 规则手册 3.1.3 & 3.3.2）：
+    1. 比赛开始前 / 比赛结束后始终导航回原点 (0, 0)
+    2. 比赛开始后直接导航到场地中心 (4.8, -2.4) 占领中心控制区；到达控制区且无锁定敌人时，沿绿框四角闭环巡逻
+    3. 仅血量滞回回补（已删除补弹行为，RMUL 2027 哨兵开局 750 发允许发弹量且局内不可增弹）：
+       - 血量 < 20% (< 80/400) → 返回补给区 (0, 0)，回血至 hp > 90% (> 360/400) 才重新出发
+    4. 复活后 / 虚弱状态强制赴补给点解虚弱 + 回血（规则 3.3.2.2）：
+       - 战亡挂起期间取消导航并锁零速，自动复活（20% 血 + 虚弱状态）或外部 is_weakened=true 触发时，
+         必须前往补给点 (0, 0)，直到检测到补给区 RFID (is_supply!=0) 解除虚弱状态且 hp > 90% 才重新出发
     5. 追击：以中心控制区为拴绳锚点追击（move_radius=3.0m），并用半平面围栏
        fence_half_plane 保证追击站位 / 失锁探查点永远不进入敌方补给区半场
 
@@ -14,22 +20,22 @@
     - 己方起点 / 原点 (0, 0) 位于左侧；右侧障碍物位于 x∈[6.23, 8.28]，敌方补给区走廊位于 x > 8.28
     - 禁越围栏线设为 x = 7.70（法向 (-1, 0)，穿过右侧障碍物内侧、距敌方补给区走廊留有约 0.58m 余量，
       允许在中心区域及上方走廊充分接敌，但绝不绕过右侧障碍物进入敌方补给区半场）
-    - 补给区：沿用战队历史 RMUL 行为树（RMUL33333/RMUL4: IsStatusBad → 0;0）取 (0, 0)，
-      实际场地若不同请只改下方 RetreatToSupply 的 goal_pose
+    - 补给区：取 (0, 0)，实际场地若不同请只改下方 RetreatToSupply 的 goal_pose
     - 换边 / 换启动角时，同步修改 CENTER 锚点、巡逻绿框 waypoints、fence_half_plane 与补给区坐标即可
 -->
-<root BTCPP_format="4">
+<root BTCPP_format="4"
+      main_tree_to_execute="RMUL_2027">
   <BehaviorTree ID="RMUL_2027">
     <ReactiveSequence>
-      <!-- 1. 裁判系统与感知订阅 -->
+      <!-- 1. 裁判系统与感知订阅（已移除补弹订阅，新增虚弱状态订阅） -->
       <SubCurrentHP topic_name="current_hp"
                     current_hp="{current_hp}"/>
       <SubGameProgress topic_name="game_progress"
                        game_progress="{game_progress}"/>
       <SubIsSupply topic_name="is_supply"
                    is_supply="{is_supply}"/>
-      <SubBulletRest topic_name="bullet_rest"
-                     bullet_rest="{bullet_rest}"/>
+      <SubIsWeakened topic_name="is_weakened"
+                     is_weakened="{is_weakened}"/>
       <SubGlobalCostmap topic_name="global_costmap/costmap"
                         global_costmap="{global_costmap}"/>
       <SubTarget topic_name="tracker/target"
@@ -38,7 +44,7 @@
       <SubSentryInfo topic_name="sentry_info"
                      sentry_info="{sentry_info}"/>
 
-      <!-- 2. 战亡门控：hp <= 0 立即取消导航、零速挂起；仅确认免费复活（不花金币买活） -->
+      <!-- 2. 战亡门控：hp <= 0 立即取消导航、零速挂起；复活瞬间递增 revive_count 通知补给门控前往解虚弱 -->
       <WhileDoElse name="DeathSuspendGate">
         <IsDead message="{current_hp}"
                 dead_hp_threshold="0"/>
@@ -57,32 +63,37 @@
                        revive_when_outpost_down="false"
                        base_crisis_hp="0"
                        cmd_publish_rate_hz="2.0"
-                       sentry_cmd_out="{sentry_cmd}"/>
+                       sentry_cmd_out="{sentry_cmd}"
+                       revive_count="{revive_count}"/>
 
         <!-- 3. 比赛阶段门控：game_progress == 4 (比赛中) 执行战术，否则回原点 -->
         <WhileDoElse name="MatchStageGate">
           <IsGameTime message="{game_progress}"
-                      game_progress="4"/>
+                      game_progress="4"
+                      match_epoch="{match_epoch}"/>
 
-          <!-- 3.1 补给滞回门控：hp<20% 或 弹<5% 锁存回补，直到 hp>=90% 且 弹>=90% 才解锁 -->
+          <!-- 3.1 补给与解虚弱门控：无补弹行为；低血(<20%) 或 复活后/虚弱状态 -> 前往补给点直至 hp>90% 且解除虚弱 -->
           <WhileDoElse name="ResupplyGate">
             <IsResupplyNeeded name="NeedResupply"
                               hp_message="{current_hp}"
-                              bullet_message="{bullet_rest}"
                               supply_message="{is_supply}"
+                              is_weakened="{is_weakened}"
+                              revive_count="{revive_count}"
+                              match_epoch="{match_epoch}"
                               max_hp="400"
-                              max_bullet="0"
                               low_hp_ratio="0.20"
-                              low_bullet_ratio="0.05"
                               recover_hp_ratio="0.90"
-                              recover_bullet_ratio="0.90"
+                              enable_bullet_resupply="false"
+                              strict_hp_recover="true"
+                              require_supply_after_revive="true"
+                              require_supply_for_weakened="false"
                               require_both_recover="false"
                               supply_timeout_sec="0"/>
             <SendGoal name="RetreatToSupply"
                       goal_pose="0;0;0; 0;0;0;1"
                       action_name="navigate_to_pose"/>
 
-            <!-- 3.2 状态健康：中心控制区拴绳追击 > 失锁探查敌方最后坐标(1.5s扫描后回中心) > 到达中心控制区并沿绿框巡逻 -->
+            <!-- 3.2 状态健康且无虚弱：中心控制区拴绳追击 > 失锁探查敌方最后坐标(1.5s扫描后回中心) > 到达中心控制区并沿绿框巡逻 -->
             <ReactiveFallback name="OccupyCenterOrPursuit">
               <ReactiveSequence name="Pursuit_CenterAnchor">
                 <CalculateAttackPose name="CalcAttackPose_Center"
@@ -174,6 +185,7 @@
       <input_port name="base_crisis_hp" default="5000"/>
       <input_port name="cmd_publish_rate_hz" default="2.0"/>
       <output_port name="sentry_cmd_out" default="{sentry_cmd}"/>
+      <output_port name="revive_count" default="{revive_count}"/>
     </Action>
     <Condition ID="CalculateAttackPose" editable="true">
       <input_port name="topic_name" default="calculate_attack_pose"/>
@@ -207,17 +219,25 @@
     <Condition ID="IsGameTime" editable="true">
       <input_port name="message" default="{game_progress}"/>
       <input_port name="game_progress" default="4"/>
+      <output_port name="match_epoch" default="{match_epoch}"/>
     </Condition>
     <Condition ID="IsResupplyNeeded" editable="true">
       <input_port name="hp_message" default="{current_hp}"/>
       <input_port name="bullet_message" default="{bullet_rest}"/>
       <input_port name="supply_message" default="{is_supply}"/>
+      <input_port name="is_weakened" default="false"/>
+      <input_port name="revive_count" default="0"/>
+      <input_port name="match_epoch" default="0"/>
       <input_port name="max_hp" default="400"/>
       <input_port name="max_bullet" default="0"/>
       <input_port name="low_hp_ratio" default="0.20"/>
       <input_port name="low_bullet_ratio" default="0.05"/>
       <input_port name="recover_hp_ratio" default="0.90"/>
       <input_port name="recover_bullet_ratio" default="0.90"/>
+      <input_port name="enable_bullet_resupply" default="true"/>
+      <input_port name="strict_hp_recover" default="false"/>
+      <input_port name="require_supply_after_revive" default="false"/>
+      <input_port name="require_supply_for_weakened" default="false"/>
       <input_port name="require_both_recover" default="false"/>
       <input_port name="supply_timeout_sec" default="0.0"/>
     </Condition>
@@ -262,10 +282,6 @@
       <input_port name="min_update_interval" default="0.25"/>
       <input_port name="hold_on_success" default="true"/>
     </Action>
-    <Action ID="SubBulletRest" editable="true">
-      <input_port name="topic_name" default="bullet_rest"/>
-      <output_port name="bullet_rest" default="{bullet_rest}"/>
-    </Action>
     <Action ID="SubCurrentHP" editable="true">
       <input_port name="topic_name" default="current_hp"/>
       <output_port name="current_hp" default="{current_hp}"/>
@@ -281,6 +297,10 @@
     <Action ID="SubIsSupply" editable="true">
       <input_port name="topic_name" default="is_supply"/>
       <output_port name="is_supply" default="{is_supply}"/>
+    </Action>
+    <Action ID="SubIsWeakened" editable="true">
+      <input_port name="topic_name" default="is_weakened"/>
+      <output_port name="is_weakened" default="{is_weakened}"/>
     </Action>
     <Action ID="SubSentryInfo" editable="true">
       <input_port name="topic_name" default="sentry_info"/>

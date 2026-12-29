@@ -19,10 +19,15 @@ BT::NodeStatus IsGameTimeCondition::checkGameStart()
     return BT::NodeStatus::FAILURE;
   }
 
-  if (
-    msg->game_progress == game_progress) {
+  if (msg->game_progress == game_progress) {
+    if (!was_in_target_) {
+      was_in_target_ = true;
+      ++match_epoch_;
+      setOutput("match_epoch", match_epoch_);
+    }
     return BT::NodeStatus::SUCCESS;
   } else {
+    was_in_target_ = false;
     return BT::NodeStatus::FAILURE;
   }
 }

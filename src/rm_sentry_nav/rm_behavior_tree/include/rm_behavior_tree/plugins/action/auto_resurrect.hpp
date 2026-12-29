@@ -68,6 +68,9 @@ public:
         "cmd_publish_rate_hz", 2.0, "Periodic publish rate (Hz) while requesting resurrection"),
       BT::OutputPort<rm_interfaces::msg::SentryCmd>(
         "sentry_cmd_out", "Latest 0x0120 SentryCmd written to blackboard"),
+      BT::OutputPort<int>(
+        "revive_count",
+        "Monotonic counter incremented each time sentry revives from death during a match"),
     };
   }
 
@@ -107,6 +110,8 @@ private:
 
   DecisionMode last_decision_ = DecisionMode::WAIT_COUNTDOWN;
   bool has_published_cmd_ = false;
+  bool died_in_match_ = false;
+  int revive_count_ = 0;
   rm_interfaces::msg::SentryCmd last_sent_cmd_;
 
   std::chrono::steady_clock::time_point death_start_time_{};

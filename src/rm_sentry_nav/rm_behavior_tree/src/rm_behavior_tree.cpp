@@ -98,6 +98,7 @@ int main(int argc, char ** argv)
     "sub_battling",  // ★ 新增：订阅是否处于战斗状态
     "sub_outpost_hp",  // ★ 新增：订阅前哨站血量
     "sub_sentry_info",  // ★ 新增：订阅 0x020D 哨兵自主决策信息
+    "sub_is_weakened",  // ★ 新增：订阅虚弱状态 (std_msgs/Bool)
   };
 
   const std::vector<std::string> bt_plugin_libs = {

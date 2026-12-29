@@ -182,6 +182,12 @@ ament_auto_add_library(sub_sentry_info SHARED
 )
 add_target_dependencies(sub_sentry_info)
 
+# ★ 新增：订阅虚弱状态 (std_msgs/Bool)
+ament_auto_add_library(sub_is_weakened SHARED 
+    plugins/action/sub_is_weakened.cpp
+)
+add_target_dependencies(sub_is_weakened)
+
 ament_auto_add_library(auto_resurrect SHARED 
     plugins/action/auto_resurrect.cpp
 )
