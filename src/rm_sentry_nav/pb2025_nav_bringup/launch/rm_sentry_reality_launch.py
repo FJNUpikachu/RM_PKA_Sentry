@@ -20,7 +20,7 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration, TextSubstitution,Command,PythonExpression
+from launch.substitutions import Command, EnvironmentVariable, LaunchConfiguration, TextSubstitution
 from launch_ros.actions import Node
 from launch_ros.descriptions import ParameterFile
 from nav2_common.launch import RewrittenYaml
@@ -35,7 +35,6 @@ def generate_launch_description():
 
     # Create the launch configuration variables
     namespace = LaunchConfiguration("namespace")
-    slam = LaunchConfiguration("slam")
     mapping = LaunchConfiguration("mapping")
     world = LaunchConfiguration("world")
     map_yaml_file = LaunchConfiguration("map")
@@ -47,14 +46,11 @@ def generate_launch_description():
     use_composition = LaunchConfiguration("use_composition")
     use_respawn = LaunchConfiguration("use_respawn")
     rviz_config_file = LaunchConfiguration("rviz_config_file")
-    use_robot_state_pub = LaunchConfiguration("use_robot_state_pub")
     use_rviz = LaunchConfiguration("use_rviz")
     ################################ robot_description parameters start ###############################
     robot_description = Command(['xacro ', os.path.join(
     get_package_share_directory('pb2025_nav_bringup'), 'urdf', 'pka_sentry.urdf.xacro')])
 
-    robot_gimbal_description = Command(['xacro ', os.path.join(
-    get_package_share_directory('pb2025_nav_bringup'), 'urdf', 'rm_gimbal.urdf.xacro')])
     ################################# robot_description parameters end ################################
     # Declare the launch arguments
     declare_namespace_cmd = DeclareLaunchArgument(
@@ -65,12 +61,6 @@ def generate_launch_description():
 
     declare_mapping_cmd = DeclareLaunchArgument(
         "mapping", default_value="False", description="Whether start mapping"
-    )
-
-    declare_slam_cmd = DeclareLaunchArgument(
-        "slam",
-        default_value="False",
-        description="Whether run a SLAM. If True, it will disable small_gicp and send static tf (map->odom)",
     )
 
     declare_world_cmd = DeclareLaunchArgument(
@@ -136,12 +126,6 @@ def generate_launch_description():
         description="Whether to respawn if a node crashes. Applied when composition is disabled.",
     )
 
-    declare_use_robot_state_pub_cmd = DeclareLaunchArgument(
-        "use_robot_state_pub",
-        default_value="False",
-        description="Whether to start the robot state publisher",
-    )
-
     declare_rviz_config_file_cmd = DeclareLaunchArgument(
         "rviz_config_file",
         default_value=os.path.join(bringup_dir, "rviz", "20260310.rviz"),
@@ -162,38 +146,6 @@ def generate_launch_description():
         allow_substs=True,
     )
 
-    # start_robot_state_publisher_cmd = IncludeLaunchDescription(
-    #     PythonLaunchDescriptionSource(
-    #         os.path.join(launch_dir, "rm_sentry_state_publisher_launch.py")
-    #     ),
-    #     # NOTE: This startup file is only used when the navigation module is standalone
-    #     condition=IfCondition(use_robot_state_pub),
-    #     launch_arguments={
-    #         "namespace": namespace,
-    #         "use_sim_time": use_sim_time,
-    #     }.items(),
-    # )
-
-    # start_robot_state_publisher_cmd = Node(
-    #     package='robot_state_publisher',
-    #     executable='robot_state_publisher',
-    #     name='robot_state_publisher',
-    #     parameters=[{
-    #         'use_sim_time': use_sim_time,
-    #         'robot_description': robot_description
-    #     }],
-    #     output='screen'
-    # )
-
-    robot_gimbal_publisher = Node(
-        package='robot_state_publisher',
-        executable='robot_state_publisher',
-        parameters=[{
-                    'use_sim_time': use_sim_time,
-                    'robot_description': robot_gimbal_description,
-        }]
-    )
-    
     robot_navigation_publisher = Node(
         package='robot_state_publisher',
         executable='robot_state_publisher',
@@ -227,8 +179,11 @@ def generate_launch_description():
         PythonLaunchDescriptionSource(os.path.join(launch_dir, "bringup_launch.py")),
         launch_arguments={
             "namespace": namespace,
-            "slam": slam,
-            "mapping":mapping,
+            "mapping": mapping,
+            "relocalization": LaunchConfiguration("relocalization"),
+            "initial_map_x": LaunchConfiguration("initial_map_x"),
+            "initial_map_y": LaunchConfiguration("initial_map_y"),
+            "initial_map_yaw": LaunchConfiguration("initial_map_yaw"),
             "map": map_yaml_file,
             "prior_pcd_file": prior_pcd_file,
             "use_sim_time": use_sim_time,
@@ -273,7 +228,12 @@ def generate_launch_description():
     # Declare the launch options
     ld.add_action(declare_namespace_cmd)
     ld.add_action(declare_mapping_cmd)
-    ld.add_action(declare_slam_cmd)
+    ld.add_action(DeclareLaunchArgument("relocalization", default_value="false"))
+    for axis in ("x", "y", "yaw"):
+        ld.add_action(DeclareLaunchArgument(
+            f"initial_map_{axis}",
+            default_value=EnvironmentVariable(f"NAV_INITIAL_MAP_{axis.upper()}", default_value=""),
+        ))
     ld.add_action(declare_world_cmd)
     ld.add_action(declare_map_yaml_cmd)
     ld.add_action(declare_prior_pcd_file_cmd)
@@ -282,16 +242,11 @@ def generate_launch_description():
     ld.add_action(declare_autostart_cmd)
     ld.add_action(declare_use_composition_cmd)
     ld.add_action(declare_rviz_config_file_cmd)
-    ld.add_action(declare_use_robot_state_pub_cmd)
     ld.add_action(declare_use_rviz_cmd)
     ld.add_action(declare_use_respawn_cmd)
     ld.add_action(declare_style_cmd)
 
     # Add the actions to launch all of the navigation nodes
-    # ld.add_action(start_robot_state_publisher_cmd)
-    # ld.add_action(robot_gimbal_publisher)
-
-
     ld.add_action(robot_navigation_publisher)
     ld.add_action(start_livox_ros_driver2_node)
     ld.add_action(bringup_cmd)

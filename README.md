@@ -1,17 +1,15 @@
 # RM_PKA_Sentry — Loopback 仿真部署与行为树联调指南
 
-本分支（`liu`）在保持 `RM_PKA_Sentry` 原有 Gazebo / 实车导航栈完全解耦不变的前提下，完成了 **Loopback 轻量 2D 仿真** 对接、**PKA 导航栈（ThetaStar + OmniPidPursuit）** 调优，以及基于 `RMUC_LEFT` 演进的 **拴绳多圈 LOS 追击 + RM 2027 战亡挂起自动复活（`0x020D` ↔ `0x0120`）** 闭环测试套件，全程无需连接实车串口即可完成本地全链路联调。
+本分支（`liu`）已同步至最新 **PKA 2027 导航栈**（`ThetaStarPlanner + pb_minco/MincoSmoother + hero_mpc_controller::HeroMpcController + small_point_lio + BackUpFreeSpace`），在保持 `RM_PKA_Sentry` 原有 Gazebo / 实车导航栈完全解耦不变的前提下，完成了 **Loopback 轻量 2D 仿真** 对接、独立 3D 哨兵 URDF 适配，以及基于 `RMUC_LEFT` 演进的 **拴绳/自由多圈 LOS 追击 + 脱战赴敌最后坐标扫描返回 + 虚拟相机扫描 + RM 2027 战亡挂起自动复活（`0x020D` ↔ `0x0120`）** 闭环测试套件，全程无需连接实车串口即可完成本地全链路联调。
 
 > 更多细节与 RViz 图例可同步查阅：[Loopback 仿真与行为树联调使用说明](./COD仿真与行为树联调使用说明.md)
 
 ---
 ****************
 
-1. 仿真车路径规划，最开始因为前瞻过大，在过弯的时候提前切弯，撞到弯心;调整了PKA在Loopback仿真下的参数文件副本的参数，降低了前瞻和过弯速度
+1. WSL的Groot2因为虚拟机不允许试用（不能监控20个节点以上的行为树），Groot1不适配当前的行为树，可以在宿主机用Groot2在端口1667监控
 
-2. WSL的Groot2因为虚拟机不允许试用（不能监控20个节点以上的行为树），Groot1不适配当前的行为树，可以在宿主机用Groot2在端口1667监控
-
-3. Loopback仿真默认不打开串口通信，需要自己发信息模拟裁判系统/敌方车辆
+2. Loopback仿真默认不打开串口通信，需要自己发信息模拟裁判系统/敌方车辆
 
 
 
@@ -30,17 +28,18 @@
 │       ├── launch/pka_loopback_sim_launch.py  # 仅起 map_server + loopback_simulator
 │       └── maps/rmuc_2025.{yaml,pgm}          # RMUC 2025 赛场栅格地图
 └── RM_PKA_Sentry/                     # 系统 /opt/ros/humble (Python 3.10) 导航与行为树工作区
-    ├── run_loopback_pursuit.sh        # 一键联合启动 Loopback 仿真 + PKA 导航 + 追击行为树（支持 --free 自由模式）
+    ├── run_loopback_pursuit.sh        # 一键联合启动 Loopback 仿真 + PKA 导航 + 2027 行为树（默认 --rmuc；加 --rmul 切联盟赛模式）
     ├── loopback_sim/                  # 解耦的 Loopback 导航参数、Launch、RViz 与启动脚本
     │   └── run_pka_loopback_nav.sh    # 单独启动 PKA 导航栈 + RViz2
-    └── test/                          # 行为树、裁判系统模拟与敌车模拟脚本
-        ├── LEFT/                      # RMUC_LEFT.xml（7 话题，含 outpost_hp）
-        ├── RIGHT/                     # RMUC_RIGHT.xml（7 话题，含 outpost_hp）
-        ├── FORTRESS/                  # RMUC_FORTRESS.xml（6 话题，不含 outpost_hp）
-        └── LEFT_PURSUIT/              # RMUC_LEFT_PURSUIT_TEST / RMUC_FREE_PURSUIT_TEST（追击 + 2027 战亡复活）
-            ├── run_bt.sh              # 启动追击测试版行为树（默认左路固定拴绳，加 --free 切自由模式）
-            ├── run_referee.sh         # 启动裁判系统闭环模拟控制台 (pub_referee.py)
-            └── run_enemy.sh           # 启动模拟敌车控制台 (sim_enemy.py)
+    └── loopback_BT_sim/               # 2027 行为树仿真测试套件（仅保留 RMUC_2027 与 RMUL_2027）
+        ├── RMUC_2027/                 # RMUC_2027.xml（前哨存活左路拴绳 / 前哨倒切自由追击 + 2027 战亡复活）
+        │   ├── run_bt.sh              # 启动 RMUC_2027 行为树
+        │   ├── run_referee.sh         # 启动 RMUC 裁判系统闭环模拟控制台 (pub_referee.py)
+        │   └── run_enemy.sh           # 启动 RMUC 模拟敌车与虚拟相机控制台 (sim_enemy.py)
+        └── RMUL_2027/                 # RMUL_2027.xml（中心绿框巡逻 + 20%/5%→90%滞回回补 + x<=7.70 围栏追击）
+            ├── run_bt.sh              # 启动 RMUL_2027 行为树
+            ├── run_referee.sh         # 启动 RMUL 裁判系统闭环模拟控制台 (pub_referee.py)
+            └── run_enemy.sh           # 启动 RMUL 模拟敌车与虚拟相机控制台 (sim_enemy.py)
 ```
 
 ---
@@ -91,10 +90,25 @@ pixi run build
 > - 切勿在 `nav2_loopback_sim/launch/` 目录下遗留 `__pycache__/`；
 > - `pixi run sim` / `pixi run sim-pka` 已配置 `depends-on = ["build"]`，每次启动会自动增量编译。
 
-### 5. 编译 `RM_PKA_Sentry`（如首次部署或改动行为树/消息）
+### 5. 编译 `RM_PKA_Sentry`（首次部署需先构建 `acados v0.5.4`）
 ```bash
 cd ~/Sentry_2027/RM_PKA_Sentry
 source /opt/ros/humble/setup.bash
+
+# 首次部署或重新编译 hero_mpc_controller 时，构建 acados v0.5.4（详见 docs/HERO_HYBRID_MINCO_MPC_INTEGRATION.md）：
+mkdir -p build/hero_deps
+git clone --depth 1 --branch v0.5.4 https://github.com/acados/acados.git build/hero_deps/acados
+git -C build/hero_deps/acados submodule update --init --depth 1 external/blasfeo external/hpipm
+cmake -S build/hero_deps/acados -B build/hero_deps/acados-build \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DBLASFEO_PATH="$PWD/build/hero_deps/acados/external/blasfeo" \
+  -DCMAKE_INSTALL_PREFIX="$PWD/build/hero_deps/acados-install"
+cmake --build build/hero_deps/acados-build -j 4 && cmake --install build/hero_deps/acados-build
+
+# 编译导航栈核心包（含 MINCO + HERO MPC + small_point_lio）：
+colcon build --packages-select interfaces pb_nav2_plugins pb_minco_smoother hero_mpc_controller pb2025_nav_bringup \
+  --cmake-args -DCMAKE_BUILD_TYPE=Release -DACADOS_INSTALL_DIR="$PWD/build/hero_deps/acados-install"
+
 # 仅改动消息或行为树（含 XML 修改）时：
 colcon build --packages-select rm_interfaces rm_behavior_tree
 ```
@@ -112,8 +126,9 @@ bash run_loopback_pursuit.sh
 
 - **常用可选参数**：
   ```bash
-  bash run_loopback_pursuit.sh --free           # 自由追击模式（一直以自身为动态拴绳中心 + 6m 随车警戒圈 + 无敌原地待命）
-  bash run_loopback_pursuit.sh --map rmuc_2025 --style RMUC_LEFT_PURSUIT_TEST
+  bash run_loopback_pursuit.sh --rmuc           # RMUC 2027 模式（默认：map:=rmuc_2025 + style:=RMUC_2027，前哨存活左路拴绳 / 前哨倒切自由追击）
+  bash run_loopback_pursuit.sh --rmul           # RMUL 2027 模式（map:=rmul_2026 + style:=RMUL_2027，中心绿框巡逻 + 20%/5%→90%滞回回补 + x<=7.70 围栏追击）
+  bash run_loopback_pursuit.sh --map rmuc_2025 --style RMUC_2027
   bash run_loopback_pursuit.sh --no-rviz        # 无头模式（不启动 RViz2）
   bash run_loopback_pursuit.sh --all-logs       # 前台同时滚动 Loopback / NAV / BT 三路日志
   bash run_loopback_pursuit.sh --quiet          # 仅写日志至 log/loopback_pursuit/latest/
@@ -152,11 +167,8 @@ bash loopback_sim/run_pka_loopback_nav.sh
 
 | 行为树版本 | 对应 XML | 启动指令 | 功能说明 |
 | :--- | :--- | :--- | :--- |
-| **自由追击测试版（新增）** | `RMUC_FREE_PURSUIT_TEST.xml` | `bash test/LEFT_PURSUIT/run_bt.sh --free` | **无固定锚点**：一直以自身为动态拴绳点（`6m` 随车警戒圈 + `3.5m` 步进拴绳），无敌原地待命；保留低血/弹回补给、战亡复活与未开赛回起点 |
-| **左路追击测试版（默认）** | `RMUC_LEFT_PURSUIT_TEST.xml` | `bash test/LEFT_PURSUIT/run_bt.sh` | 左路/中路固定锚点拴绳多圈 LOS 追击 + 无缝动态抢占 + RM 2027 战亡挂起与自动复活 |
-| **左路基础版** | `RMUC_LEFT.xml` | `bash test/LEFT/run_bt.sh` | 左路固定点 `(7.2, 4.7)`，前哨倒切 `(2.7, -0.6)`，低血/弹回 `(-1.5, -5.74)` |
-| **右路基础版** | `RMUC_RIGHT.xml` | `bash test/RIGHT/run_bt.sh` | 右路固定点 `(5.15, -3.95)`，前哨倒切 `(2.7, -0.6)`，低血/弹回 `(-1.5, -5.74)` |
-| **堡垒版** | `RMUC_FORTRESS.xml` | `bash test/FORTRESS/run_bt.sh` | 堡垒点 `(4.69, 0)`，低血/弹回 `(1.54, -4.47)`，不订阅 `outpost_hp` |
+| **RMUC 2027 融合追击版（默认）** | `RMUC_2027.xml` | `bash loopback_BT_sim/RMUC_2027/run_bt.sh` | **单树按前哨站自动切换**：前哨存活走左路 `(7.2, 4.7)` 固定锚点拴绳追击（失锁 `3.5 m` 拴绳内探查 + `1.5 s` 扫描回左锚）；前哨被毁自动切自由追击（`anchor_pose="self"` 自身动态拴绳 + 失锁赴敌最后坐标扫描 `1.5 s` 返回失锁瞬间自身坐标 + `HoldPosition` 待命）；保留低血/弹回补给、姿态切换与 2027 战亡复活 |
+| **RMUL 2027 联盟赛版** | `RMUL_2027.xml` | `bash loopback_BT_sim/RMUL_2027/run_bt.sh` | **3V3 联盟赛策略**：赛前始终回原点 `(0, 0)`；开赛直占场地中心控制区 `(4.8, -2.4)` 后沿绿框四角闭环巡逻；血量 `<20%` 或弹药 `<5%` 撤回补给区 `(0, 0)` 直至恢复 `>=90%`；接入中心 `3.0 m` 拴绳追击 + 失锁 `1.5 s` 探查回归，并以 `x <= 7.70` 半平面围栏禁止进入敌方补给区半场 |
 
 - **Windows 宿主机 Groot2 实时监控**：打开 Groot2 → **Monitor** → 地址填 `localhost`，端口填 **`1667`** → Connect。
 
@@ -166,49 +178,46 @@ bash loopback_sim/run_pka_loopback_nav.sh
 ```bash
 cd ~/Sentry_2027/RM_PKA_Sentry
 
-# 左路追击测试版（含 RM 2027 0x020D <-> 0x0120 战亡自动复活闭环结算）：
-bash test/LEFT_PURSUIT/run_referee.sh
+# RMUC 2027（含前哨切换、姿态、RM 2027 0x020D <-> 0x0120 战亡自动复活闭环结算）：
+bash loopback_BT_sim/RMUC_2027/run_referee.sh
 
-# 其他基础版按需选择：
-# bash test/LEFT/run_referee.sh
-# bash test/RIGHT/run_referee.sh
-# bash test/FORTRESS/run_referee.sh
+# RMUL 2027（含 20%/5% -> 90% 滞回补给与免费复活闭环）：
+bash loopback_BT_sim/RMUL_2027/run_referee.sh
 ```
 
 #### 控制台常用预设与交互指令（直接输入回车）
-- **常规赛局预设**：`pregame`（未开赛回起点）、`attack`（默认开赛满血左路）、`battle`（交战中血 Defend）、`fortress_pose`（堡垒 RFID Attack）、`outpost_down`（前哨被毁切中路 `(2.7, -0.6)`）、`low_hp`（低血撤回补给区）、`supplying`（补给区滞回回血）、`low_bullet`（低弹撤回补给区）。
-- **2027 战亡挂起与自动复活闭环预设（`LEFT_PURSUIT` 专属）**：
+- **RMUC 2027 常用预设**：`pregame`（未开赛回起点）、`attack`（默认开赛满血左路拴绳）、`battle`（交战中血 Defend）、`fortress_pose`（堡垒 RFID Attack）、`outpost_down`（前哨被毁自动切自由追击模式）、`low_hp`（低血撤回补给区）、`supplying`（补给区滞回回血）、`low_bullet`（低弹撤回补给区）。
+- **RMUL 2027 常用预设**：`pregame`、`attack`（占领中心并绿框巡逻）、`low_hp`（`hp=70<20%` 回补）、`supplying_hp`（`80%` 停留）、`low_bullet`（`4%` 回补）、`supplying_bullet`、`recovered`（`95%` 重返中心）、`dead_countdown`、`dead_free`、`endgame`。
+- **2027 战亡挂起与自动复活闭环预设**：
   - `kill [秒数]`：立即模拟阵亡（`hp=0`）并开启免费复活读秒（默认 `8 s`），行为树立刻取消导航并锁零速，读秒结束后自动发 `0x0120 bit0=1` 免费复活并由模拟裁判结算恢复血量；
-  - `dead_countdown`：中期阵亡不花金币，挂起等 8 s 读秒自动免费复活；
-  - `dead_free`：免费复活已就绪，优先免费复活不扣金币；
-  - `dead_instant_endgame`：残局（`90 s <= 120 s`）阵亡且金币充足，立即发 `bit1=1` 扣金币买活；
-  - `dead_instant_crisis`：前哨已毁/基地受损阵亡，立即买活回防；
-  - `dead_no_gold`：残局但金币不足，拦截买活并等待读秒转免费复活。
+  - `dead_countdown` / `dead_free` / `dead_instant_endgame` / `dead_instant_crisis` / `dead_no_gold`（后三项为 RMUC 立即买活策略验证）。
 - **单项字段修改**：
   ```text
   hp 180          # 修改血量 (0~400)
   bullet 40       # 修改发弹量
-  outpost 0       # 修改前哨站血量
+  outpost 0       # 修改前哨站血量 (RMUC: 0 切自由追击, >0 左路固定锚点)
   supply 1        # 修改补给区 RFID (0/1)
-  fortress 1      # 修改堡垒 RFID (0/1)
-  battling 1      # 修改交战状态 (0/1)
+  fortress 1      # 修改堡垒 RFID (0/1, RMUC)
+  battling 1      # 修改交战状态 (0/1, RMUC)
   game 4          # 修改比赛阶段 (4=比赛中, 0=未开始, 5=结算)
-  gold 300        # 修改队伍金币 (0x0208, LEFT_PURSUIT)
-  cost 100        # 修改立即复活花费 (0x020D, LEFT_PURSUIT)
-  remain 90       # 修改比赛剩余时间秒数 (LEFT_PURSUIT)
-  base 4500       # 修改基地血量 (LEFT_PURSUIT)
-  revive_hp 150   # 设置复活恢复血量（如 150 可验证残血复活后先去补给区回血）
-  show / help / q
+  gold 300        # 修改队伍金币 (0x0208, RMUC)
+  cost 100        # 修改立即复活花费 (0x020D, RMUC)
+  remain 90       # 修改比赛剩余时间秒数
+  base 4500       # 修改基地血量
+  revive_hp 150   # 设置复活恢复血量
+  show / status / help / q
   ```
 - **非交互命令行示例**：
   ```bash
-  bash test/LEFT_PURSUIT/run_referee.sh --preset dead_instant_endgame --rate 10 --no-interactive
+  bash loopback_BT_sim/RMUC_2027/run_referee.sh --preset dead_instant_endgame --rate 10 --no-interactive
+  bash loopback_BT_sim/RMUL_2027/run_referee.sh --preset attack --rate 10 --no-interactive
   ```
 
-### 5. 开启敌车模拟与虚拟云台相机感知控制台（终端 5 — 搭配 `LEFT_PURSUIT` / `--free`）
+### 5. 开启敌车模拟与虚拟云台相机感知控制台（终端 5）
 ```bash
 cd ~/Sentry_2027/RM_PKA_Sentry
-bash test/LEFT_PURSUIT/run_enemy.sh
+bash loopback_BT_sim/RMUC_2027/run_enemy.sh    # 对应 rmuc_2025 地图与 RMUC_2027.xml
+bash loopback_BT_sim/RMUL_2027/run_enemy.sh    # 对应 rmul_2026 地图与 RMUL_2027.xml
 ```
 该脚本**默认开启 `camera` 虚拟相机感知模式**（以 20 Hz 运行，模拟 PKA 实车「下位机云台 360° 旋转扫描 + 自瞄发现即锁头」逻辑）：
 - 订阅 `/map` 栅格地图与哨兵 TF，无目标时云台按 `2.0 rad/s` 自动 360° 旋转扫描，同步发布 `/sim_gimbal/yaw` 驱动 RViz 哨兵 3D 云台模型转动；
@@ -236,9 +245,10 @@ bash test/LEFT_PURSUIT/run_enemy.sh
 - **RViz2 鼠标点击放敌**：点击 RViz2 顶部工具栏 **`Publish Point`**，在地图掩体后或视野外左键点击即可放置敌车，直观观察蓝色视锥扫到敌车瞬间变绿锁头并触发追击。
 - **命令行参数示例**：
   ```bash
-  bash test/LEFT_PURSUIT/run_enemy.sh --preset auto_demo
-  bash test/LEFT_PURSUIT/run_enemy.sh --god --preset near_left   # 切换回旧版全知上帝直发模式
-  bash test/LEFT_PURSUIT/run_enemy.sh --fov 60 --max-range 9.0 --scan-speed 2.5
+  bash loopback_BT_sim/RMUC_2027/run_enemy.sh --preset auto_demo
+  bash loopback_BT_sim/RMUL_2027/run_enemy.sh --preset auto_demo
+  bash loopback_BT_sim/RMUC_2027/run_enemy.sh --god --preset near_left   # 切换回全知上帝直发模式
+  bash loopback_BT_sim/RMUL_2027/run_enemy.sh --fov 60 --max-range 9.0 --scan-speed 2.5
   ```
 
 ---

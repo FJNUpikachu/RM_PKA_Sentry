@@ -310,6 +310,47 @@ Visualization Manager:
             Reliability Policy: Reliable
             Value: local_plan
           Value: true
+        - Alpha: 1
+          Buffer Length: 1
+          Class: rviz_default_plugins/Path
+          Color: 0; 230; 255
+          Enabled: true
+          Head Diameter: 0.2
+          Head Length: 0.15
+          Length: 0.25
+          Line Style: Lines
+          Line Width: 0.04
+          Name: MincoTrajectory
+          Offset:
+            X: 0
+            Y: 0
+            Z: 0.05
+          Pose Color: 0; 255; 170
+          Pose Style: None
+          Radius: 0.03
+          Shaft Diameter: 0.05
+          Shaft Length: 0.1
+          Topic:
+            Depth: 5
+            Durability Policy: Volatile
+            Filter size: 10
+            History Policy: Keep Last
+            Reliability Policy: Reliable
+            Value: minco_trajectory
+          Value: true
+        - Class: rviz_default_plugins/MarkerArray
+          Enabled: true
+          Name: MpcPredictedPath
+          Namespaces:
+            {}
+          Topic:
+            Depth: 5
+            Durability Policy: Volatile
+            Filter size: 10
+            History Policy: Keep Last
+            Reliability Policy: Reliable
+            Value: HeroMpc/predicted_path
+          Value: true
         - Alpha: 0.800000011920929
           Class: rviz_default_plugins/PointStamped
           Color: 204; 41; 204
@@ -363,6 +404,18 @@ Visualization Manager:
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: calculate_attack_pose
+      Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: PatrolRoute
+      Namespaces:
+        {}
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: patrol_route
       Value: true
     - Class: rviz_default_plugins/MarkerArray
       Enabled: true

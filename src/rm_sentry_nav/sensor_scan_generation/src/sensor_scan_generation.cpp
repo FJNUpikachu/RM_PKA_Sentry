@@ -53,11 +53,18 @@ SensorScanGenerationNode::SensorScanGenerationNode(const rclcpp::NodeOptions & o
   odometry_sub_.subscribe(this, "lidar_odometry", qos_profile);
   laser_cloud_sub_.subscribe(this, "registered_scan", qos_profile);
 
-  sync_ = std::make_unique<message_filters::Synchronizer<SyncPolicy>>(
-    SyncPolicy(100), odometry_sub_, laser_cloud_sub_);
-  sync_->registerCallback(std::bind(
+  const auto callback = std::bind(
     &SensorScanGenerationNode::laserCloudAndOdometryHandler, this, std::placeholders::_1,
-    std::placeholders::_2));
+    std::placeholders::_2);
+  if (this->declare_parameter<bool>("exact_sync", false)) {
+    exact_sync_ = std::make_unique<message_filters::TimeSynchronizer<
+      nav_msgs::msg::Odometry, sensor_msgs::msg::PointCloud2>>(odometry_sub_, laser_cloud_sub_, 10);
+    exact_sync_->registerCallback(callback);
+  } else {
+    sync_ = std::make_unique<message_filters::Synchronizer<SyncPolicy>>(
+      SyncPolicy(100), odometry_sub_, laser_cloud_sub_);
+    sync_->registerCallback(callback);
+  }
 }
 
 void SensorScanGenerationNode::laserCloudAndOdometryHandler(

@@ -17,6 +17,8 @@
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "nav_msgs/msg/occupancy_grid.hpp"
 #include "rclcpp/rclcpp.hpp"
+#include "rm_behavior_tree/half_plane_fence.hpp"
+#include "rm_behavior_tree/pursuit_shared_state.hpp"
 #include "rm_interfaces/msg/target.hpp"
 #include "tf2_ros/buffer.h"
 #include "tf2_ros/transform_listener.h"
@@ -63,6 +65,7 @@ private:
     double transform_tolerance = 0.5;
     bool visualize = true;
     std::unordered_set<std::string> ignore_ids;
+    HalfPlaneFence fence;  // 半平面电子围栏（如 RMUL 中线，禁止攻击站位越界）
   };
 
   struct CandidateEval
@@ -127,6 +130,8 @@ private:
     const std::vector<CandidateEval> & evals, const Config & cfg);
 
   void publishIdleMarkers(const std::string & frame_id, const Config & cfg, bool force);
+  static void appendFenceMarker(
+    const std::string & frame_id, const Config & cfg, visualization_msgs::msg::MarkerArray & msg);
 
   std::shared_ptr<rclcpp::Node> node_;
   std::shared_ptr<SharedTf> shared_tf_;
@@ -137,12 +142,19 @@ private:
   PointStamped last_valid_enemy_;
   std::chrono::steady_clock::time_point last_valid_enemy_time_;
 
+  bool has_last_lock_robot_pose_ = false;
+  PoseStamped last_lock_robot_pose_;
+
   bool has_last_attack_ = false;
   Point last_attack_point_;
   bool last_attack_has_los_ = false;
 
   std::chrono::steady_clock::time_point last_viz_time_{};
   bool viz_was_active_ = false;
+
+  bool has_ticked_once_ = false;
+  std::chrono::steady_clock::time_point last_tick_time_{};
+  PursuitSharedStatePtr shared_state_;
 };
 
 }  // namespace rm_behavior_tree

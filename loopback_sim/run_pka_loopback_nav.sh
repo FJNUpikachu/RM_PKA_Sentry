@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# 在独立终端启动 RM_PKA_Sentry 导航栈（对接 COD_loopback_sim 的 pixi run sim-pka）
+# 在独立终端启动 RM_PKA_Sentry 2027 导航栈（ThetaStar + MINCO + HERO MPC），对接 COD_loopback_sim 的 pixi run sim-pka
 # 不修改也不影响 RM_PKA_Sentry 原有的 Gazebo / 实车启动脚本与配置。
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 WS_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
@@ -32,9 +32,10 @@ if [[ -e "$SYSTEM_LIBUSB" && "${LD_LIBRARY_PATH:-}" == *"/opt/MVS/"* ]]; then
     export LD_PRELOAD="$SYSTEM_LIBUSB${LD_PRELOAD:+:$LD_PRELOAD}"
 fi
 
-# pb2025_robot_description 依赖 python 包 xmacro
-if ! python3 -c "import xmacro" >/dev/null 2>&1; then
-    export PYTHONPATH="$WS_DIR/thirdparty/python${PYTHONPATH:+:$PYTHONPATH}"
+# 确保 hero_mpc_controller 所需的 acados 运行时共享库可被加载（与 RPATH 双保险）
+ACADOS_LIB_DIR="${ACADOS_INSTALL_DIR:-$WS_DIR/build/hero_deps/acados-install}/lib"
+if [[ -d "$ACADOS_LIB_DIR" ]]; then
+    export LD_LIBRARY_PATH="$ACADOS_LIB_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 fi
 
 # 统一使用 FastRTPS 与 COD_loopback_sim (Pixi) 侧 DDS 互通

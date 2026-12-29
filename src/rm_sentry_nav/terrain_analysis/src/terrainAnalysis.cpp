@@ -271,9 +271,10 @@ int main(int argc, char ** argv)
   downSizeFilter.setLeafSize(scanVoxelSize, scanVoxelSize, scanVoxelSize);
 
   rclcpp::Rate rate(100);
-  bool status = rclcpp::ok();
-  while (status) {
-    rclcpp::spin_some(nh);
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(nh);
+  while (rclcpp::ok()) {
+    executor.spin_some();
     if (newlaserCloud) {
       newlaserCloud = false;
 
@@ -640,13 +641,21 @@ int main(int argc, char ** argv)
       pcl::toROSMsg(*terrainCloudElev, terrainCloud2);
       terrainCloud2.header.stamp = rclcpp::Time(static_cast<uint64_t>(laserCloudTime * 1e9));
       terrainCloud2.header.frame_id = "odom";
-      pubLaserCloud->publish(terrainCloud2);
+      try {
+        if (rclcpp::ok()) {
+          pubLaserCloud->publish(terrainCloud2);
+        }
+      } catch (const rclcpp::exceptions::RCLError &) {
+        if (rclcpp::ok()) {
+          throw;
+        }
+        break;
+      }
     }
 
-    // status = ros::ok();
-    status = rclcpp::ok();
     rate.sleep();
   }
 
+  rclcpp::shutdown();
   return 0;
 }

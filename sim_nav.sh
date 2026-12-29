@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Start the single-robot simulation mode. Run build_vision.sh before this script.
+# Start navigation or mapping for a single simulated robot after run_sim.sh.
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 ROS2_SETUP_FILE="${ROS2_SETUP_FILE:-/opt/ros/humble/setup.bash}"
-WORLD="${NAV_WORLD:-rmuc_2025}"
 
 if [[ ! -f "$ROS2_SETUP_FILE" ]]; then
     echo "ROS 2 setup file not found: $ROS2_SETUP_FILE" >&2
@@ -22,7 +21,7 @@ source "$SCRIPT_DIR/install/setup.bash"
 set -u
 
 # 海康 MVS SDK 在 LD_LIBRARY_PATH 里带了一份旧版 libusb-1.0.so.0（缺 libusb_set_option
-# 符号），它会遮蔽系统 libusb，导致 PCL 的 libpcl_io 在运行时加载失败：point_lio 以
+# 符号），它会遮蔽系统 libusb，导致 PCL 的 libpcl_io 在运行时加载失败：small_point_lio 以
 # symbol lookup error 退出（exit code 127），small_gicp_relocalization 组件 dlopen 失败。
 # 这里强制预加载系统 libusb：SONAME/ABI 相同，MVS 的其他库解析不受影响。
 SYSTEM_LIBUSB=/lib/x86_64-linux-gnu/libusb-1.0.so.0
@@ -33,16 +32,48 @@ fi
 
 command -v ros2 >/dev/null 2>&1 || { echo "ros2 command is unavailable." >&2; exit 1; }
 
-# 导航栈只起导航/定位/rviz，它需要一个已经在跑的 Gazebo 仿真世界提供点云、IMU 和 odom。
-# 世界没起来时所有节点都会卡在等 TF（gimbal_yaw_fake / odom 都不存在），这里提前提醒。
-if ! timeout 5 ign service -l 2>/dev/null | grep -q "^/world/"; then
-    echo "⚠️  没有检测到运行中的 Gazebo 仿真世界。" >&2
-    echo "    请先在【另一个终端】执行:  bash run_sim.sh" >&2
-    echo "    等它打印 [run_sim] 已自动开始仿真 之后，再运行本脚本。" >&2
-    echo "    （若仿真确实已在运行，可以忽略这条提示。）" >&2
-fi
+SIM_SHARE="$(ros2 pkg prefix --share sentry_gazebo)"
+WORLD="${NAV_WORLD:-$(python3 -c 'import sys, yaml; print(yaml.safe_load(open(sys.argv[1]))["active_map"])' "$SIM_SHARE/resource/config/gazebo_maps.yaml")}"
+NAV_SHARE="$(ros2 pkg prefix --share pb2025_nav_bringup)"
+MAPPING="${NAV_MAPPING:-false}"
+RELOCALIZATION="${NAV_RELOCALIZATION:-false}"
+mapping_args=()
+case "${MAPPING,,}" in
+    true|1)
+        if [[ "${RELOCALIZATION,,}" == "true" || "$RELOCALIZATION" == "1" ]]; then
+            echo "[sim_nav] 建图与重定位互斥，请设置 NAV_RELOCALIZATION=false。" >&2
+            exit 1
+        fi
+        mapping_args+=("mapping_pcd_file:=${NAV_MAPPING_PCD_FILE:-$SCRIPT_DIR/sim_map.pcd}")
+        echo "[sim_nav] 正在启动 $WORLD 的仿真建图"
+        ;;
+    false|0)
+        if [[ ! -f "$NAV_SHARE/map/simulation/$WORLD.yaml" || ! -f "$NAV_SHARE/map/simulation/$WORLD.pgm" ]]; then
+            echo "[sim_nav] 找不到 $WORLD 的导航栅格地图，请与 run_sim.sh 使用同一个 NAV_WORLD。" >&2
+            exit 1
+        fi
+        echo "[sim_nav] 正在加载 $WORLD 的导航地图"
+        ;;
+    *)
+        echo "[sim_nav] NAV_MAPPING 需为 true、false、1 或 0。" >&2
+        exit 1
+        ;;
+esac
+
+# Wait until Gazebo has spawned the robot and started publishing sensor data.
+while read -r topic type field; do
+    if ! timeout 60 ros2 topic echo --once --qos-profile sensor_data "$topic" "$type" --field "$field" </dev/null >/dev/null 2>&1; then
+        echo "[sim_nav] 未收到 $topic，已停止启动导航。请确认 run_sim.sh 仍在运行且 Gazebo 正在步进。" >&2
+        exit 1
+    fi
+done <<'TOPICS'
+/clock rosgraph_msgs/msg/Clock clock
+/mbot/imu/data sensor_msgs/msg/Imu header
+/mbot/velodyne_points sensor_msgs/msg/PointCloud2 header
+TOPICS
 
 exec ros2 launch pb2025_nav_bringup rm_sentry_simulation_launch.py \
-    "world:=$WORLD" \
-    "mapping:=${NAV_MAPPING:-${NAV_SLAM:-False}}" \
-    "slam:=${NAV_SLAM:-False}"
+    "world:=$WORLD" "namespace:=${NAV_NAMESPACE:-red_standard_robot1}" \
+    "use_rviz:=${NAV_USE_RVIZ:-true}" "relocalization:=$RELOCALIZATION" \
+    "mapping:=$MAPPING" "use_composition:=${NAV_USE_COMPOSITION:-false}" \
+    "${mapping_args[@]}"

@@ -1,6 +1,6 @@
 # Contributing Guidelines
 
-Thank you for your interest in contributing to `pb2025_sentry_nav`.
+Thank you for your interest in contributing to the 2027 sentry navigation workspace.
 Whether it's a bug report, new feature, correction, or additional
 documentation, we greatly value feedback and contributions from our community.
 
@@ -11,8 +11,8 @@ information to effectively respond to your bug report or contribution.
 
 We welcome you to use the GitHub issue tracker to report bugs or suggest features.
 
-When filing an issue, please check [existing open][issues], or [recently closed][closed-issues], issues to make sure
- somebody else hasn't already reported the issue.
+When filing an issue, please check the project issue tracker to make sure somebody else
+has not already reported the issue.
 Please try to include as much information as you can. Details like these are incredibly useful:
 
 * A reproducible test case or series of steps
@@ -38,9 +38,7 @@ GitHub provides additional documentation on [forking a repository](https://help.
 ## Finding contributions to work on
 
 Looking at the existing issues is a great way to find something to contribute on.
-As this project, by default, uses the default GitHub issue labels
-  (enhancement/bug/duplicate/help wanted/invalid/question/wontfix), looking at any ['help wanted'][help-wanted] issues
-  is a great place to start.
+Issues labeled `help wanted` are a good place to start.
 
 ## Licensing
 
@@ -57,7 +55,3 @@ be under the Apache 2 License, as dictated by that
    the terms of any separate license agreement you may have executed
    with Licensor regarding such Contributions.
 ~~~
-
-[issues]: https://github.com/SMBU-PolarBear-Robotics-Team/pb2025_sentry_nav/issues
-[closed-issues]: https://github.com/SMBU-PolarBear-Robotics-Team/pb2025_sentry_nav/issues?utf8=%E2%9C%93&q=is%3Aissue%20is%3Aclosed%20
-[help-wanted]: https://github.com/SMBU-PolarBear-Robotics-Team/pb2025_sentry_nav/issues?q=is%3Aopen+is%3Aissue+label%3A%22help+wanted%22

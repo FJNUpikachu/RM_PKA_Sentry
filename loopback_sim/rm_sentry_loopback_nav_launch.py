@@ -1,8 +1,9 @@
-"""Standalone launch for RM_PKA_Sentry navigation stack paired with external COD_loopback_sim."""
+"""Standalone launch for RM_PKA_Sentry 2027 navigation stack (ThetaStar + MINCO + HERO MPC)
+paired with external COD_loopback_sim.
+"""
 
 import os
 
-from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
@@ -20,13 +21,10 @@ from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import LoadComposableNodes, Node
 from launch_ros.descriptions import ComposableNode, ParameterFile
 from nav2_common.launch import RewrittenYaml
-from sdformat_tools.urdf_generator import UrdfGenerator
-from xmacro.xmacro4sdf import XMLMacro4sdf
 
 
 def generate_launch_description() -> LaunchDescription:
     script_dir = os.path.dirname(os.path.realpath(__file__))
-    robot_desc_dir = get_package_share_directory("pb2025_robot_description")
 
     use_sim_time = LaunchConfiguration("use_sim_time")
     params_file = LaunchConfiguration("params_file")
@@ -36,7 +34,7 @@ def generate_launch_description() -> LaunchDescription:
     log_level = LaunchConfiguration("log_level")
     use_rviz = LaunchConfiguration("use_rviz")
     rviz_config_file = LaunchConfiguration("rviz_config_file")
-    robot_name = LaunchConfiguration("robot_name")
+    urdf_file = LaunchConfiguration("urdf_file")
 
     lifecycle_nodes = [
         "controller_server",
@@ -77,8 +75,8 @@ def generate_launch_description() -> LaunchDescription:
     )
     declare_use_composition_cmd = DeclareLaunchArgument(
         "use_composition",
-        default_value="True",
-        description="Use composed bringup if True",
+        default_value="False",
+        description="Use composed bringup if True (False recommended for MINCO + HERO MPC isolation)",
     )
     declare_use_respawn_cmd = DeclareLaunchArgument(
         "use_respawn",
@@ -100,25 +98,16 @@ def generate_launch_description() -> LaunchDescription:
         default_value=os.path.join(script_dir, "loopback_view.rviz"),
         description="Full path to the RViz config file",
     )
-    declare_robot_name_cmd = DeclareLaunchArgument(
-        "robot_name",
-        default_value="simulation_robot",
-        description="Robot xmacro model name from pb2025_robot_description",
+    declare_urdf_file_cmd = DeclareLaunchArgument(
+        "urdf_file",
+        default_value=os.path.join(script_dir, "sentry_loopback.urdf"),
+        description="Standalone URDF file for Loopback RViz robot visualization and LiDAR/gimbal TF",
     )
 
     def build_robot_state_nodes(context):
-        robot_xmacro_file = os.path.join(
-            robot_desc_dir,
-            "resource",
-            "xmacro",
-            f"{robot_name.perform(context)}.sdf.xmacro",
-        )
-        xmacro = XMLMacro4sdf()
-        xmacro.set_xml_file(robot_xmacro_file)
-        xmacro.generate()
-        urdf_generator = UrdfGenerator()
-        urdf_generator.parse_from_sdf_string(xmacro.to_string())
-        robot_urdf_xml = urdf_generator.to_string()
+        urdf_path = urdf_file.perform(context)
+        with open(urdf_path, "r", encoding="utf-8") as f:
+            robot_urdf_xml = f.read()
 
         sim_time_bool = use_sim_time.perform(context).lower() == "true"
 
@@ -356,7 +345,7 @@ def generate_launch_description() -> LaunchDescription:
     ld.add_action(declare_log_level_cmd)
     ld.add_action(declare_use_rviz_cmd)
     ld.add_action(declare_rviz_config_file_cmd)
-    ld.add_action(declare_robot_name_cmd)
+    ld.add_action(declare_urdf_file_cmd)
 
     ld.add_action(robot_description_cmd)
     ld.add_action(nav2_container_cmd)

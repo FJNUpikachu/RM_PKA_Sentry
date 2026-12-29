@@ -16,13 +16,25 @@
 import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription,SetEnvironmentVariable
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, SetEnvironmentVariable
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration, TextSubstitution,PythonExpression
+from launch.substitutions import EnvironmentVariable, LaunchConfiguration, PythonExpression, TextSubstitution
 from launch_ros.actions import Node
-from launch_ros.descriptions import ParameterFile
-from nav2_common.launch import RewrittenYaml
+
+
+def launch_arg_is_true(name):
+    return IfCondition(
+        PythonExpression(["'", LaunchConfiguration(name), "'.strip().lower() in ('true', '1')"])
+    )
+
+
+def launch_arg_is_false(name):
+    return IfCondition(
+        PythonExpression(
+            ["'", LaunchConfiguration(name), "'.strip().lower() not in ('true', '1')"]
+        )
+    )
 
 
 def generate_launch_description():
@@ -35,7 +47,6 @@ def generate_launch_description():
 
     # Create the launch configuration variables
     namespace = LaunchConfiguration("namespace")
-    slam = LaunchConfiguration("slam")
     mapping = LaunchConfiguration("mapping")
     world = LaunchConfiguration("world")
     map_yaml_file = LaunchConfiguration("map")
@@ -52,28 +63,12 @@ def generate_launch_description():
     pgm_map_file = LaunchConfiguration("pgm_map_file")
     style = LaunchConfiguration("style")
 
-    configured_params = ParameterFile(
-        RewrittenYaml(
-            source_file=params_file,
-            root_key=namespace,
-            param_rewrites={},
-            convert_types=True,
-        ),
-        allow_substs=True,
-    )
-
     # Declare the launch arguments
     # red_standard_robot1
     declare_namespace_cmd = DeclareLaunchArgument(
         "namespace",
         default_value="red_standard_robot1",
         description="Top-level namespace",
-    )
-
-    declare_slam_cmd = DeclareLaunchArgument(
-        "slam",
-        default_value="False",
-        description="Whether run a SLAM. If True, it will disable small_gicp and send static tf (map->odom)",
     )
 
     declare_mapping_cmd = DeclareLaunchArgument(
@@ -159,8 +154,9 @@ def generate_launch_description():
 
     declare_use_composition_cmd = DeclareLaunchArgument(
         "use_composition",
-        default_value="True",
-        description="Whether to use composed bringup",
+        default_value="False",
+        description="Whether to use composed bringup. Disabled by default because the "
+        "Classic simulation frontend also launches several standalone custom nodes.",
     )
 
     declare_use_respawn_cmd = DeclareLaunchArgument(
@@ -184,22 +180,16 @@ def generate_launch_description():
         default_value="test5",
     )
 
-    start_velodyne_convert_tool = Node(
-        package="ign_sim_pointcloud_tool",
-        executable="ign_sim_pointcloud_tool_node",
-        name="ign_sim_pointcloud_tool",
-        output="screen",
-        namespace=namespace,
-        parameters=[configured_params],
-    )
-
     rviz_cmd = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(launch_dir, "rviz_launch.py")),
-        condition=IfCondition(use_rviz),
+        condition=launch_arg_is_true("use_rviz"),
         launch_arguments={
             "namespace": namespace,
             "use_sim_time": use_sim_time,
             "rviz_config": rviz_config_file,
+            "rviz_software_rendering": EnvironmentVariable(
+                "RVIZ_LIBGL_ALWAYS_SOFTWARE", default_value="0"
+            ),
         }.items(),
     )
 
@@ -207,9 +197,13 @@ def generate_launch_description():
         PythonLaunchDescriptionSource(os.path.join(launch_dir, "bringup_launch.py")),
         launch_arguments={
             "namespace": namespace,
-            "slam": slam,
+            "mapping": mapping,
+            "relocalization": LaunchConfiguration("relocalization"),
+            **{f"initial_map_{axis}": LaunchConfiguration(f"initial_map_{axis}")
+               for axis in ("x", "y", "yaw")},
             "map": map_yaml_file,
             "prior_pcd_file": prior_pcd_file,
+            "mapping_pcd_file": LaunchConfiguration("mapping_pcd_file"),
             "use_sim_time": use_sim_time,
             "params_file": params_file,
             "autostart": autostart,
@@ -244,7 +238,7 @@ def generate_launch_description():
 
     behaviortree_cmd = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(behavior_launch_dir, "rm_behavior_tree.launch.py")),
-        condition=IfCondition(PythonExpression(["not ", mapping])),
+        condition=launch_arg_is_false("mapping"),
         launch_arguments={
             "use_sim_time": use_sim_time,
             "style": style,
@@ -256,7 +250,12 @@ def generate_launch_description():
     ld.add_action(SetEnvironmentVariable('OMP_NUM_THREADS', '4')) 
     # Declare the launch options
     ld.add_action(declare_namespace_cmd)
-    ld.add_action(declare_slam_cmd)
+    ld.add_action(DeclareLaunchArgument("relocalization", default_value="false"))
+    for axis in ("x", "y", "yaw"):
+        ld.add_action(DeclareLaunchArgument(
+            f"initial_map_{axis}",
+            default_value=EnvironmentVariable(f"NAV_INITIAL_MAP_{axis.upper()}", default_value="0.0"),
+        ))
     ld.add_action(declare_world_cmd)
     ld.add_action(declare_map_yaml_cmd)
     ld.add_action(declare_prior_pcd_file_cmd)
@@ -269,12 +268,15 @@ def generate_launch_description():
     ld.add_action(declare_rviz_config_file_cmd)
     ld.add_action(declare_use_rviz_cmd)
     ld.add_action(declare_mapping_cmd)
+    ld.add_action(DeclareLaunchArgument(
+        "mapping_pcd_file", default_value="sim_map.pcd",
+        description="Output PCD path used when mapping is enabled",
+    ))
     ld.add_action(declare_use_respawn_cmd)
     ld.add_action(declare_pgm_map_file_cmd)
     ld.add_action(declare_style_cmd)
 
     # Add the actions to launch all of the navigation nodes
-    ld.add_action(start_velodyne_convert_tool)
     ld.add_action(bringup_cmd)
     ld.add_action(joy_teleop_cmd)
     ld.add_action(rviz_cmd)

@@ -13,23 +13,62 @@
 # limitations under the License.
 
 
+import math
 import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, GroupAction, SetEnvironmentVariable
-from launch.conditions import IfCondition
+from launch.actions import DeclareLaunchArgument, GroupAction, OpaqueFunction, SetEnvironmentVariable
+from launch.conditions import IfCondition, UnlessCondition
 from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import LoadComposableNodes, Node
 from launch_ros.descriptions import ComposableNode, ParameterFile
 from nav2_common.launch import RewrittenYaml
 
 
+def launch_arg_is_true(name):
+    return IfCondition(
+        PythonExpression(["'", LaunchConfiguration(name), "'.strip().lower() in ('true', '1')"])
+    )
+
+
+def launch_arg_is_false(name):
+    return IfCondition(
+        PythonExpression(
+            ["'", LaunchConfiguration(name), "'.strip().lower() not in ('true', '1')"]
+        )
+    )
+
+
+def validate_localization(context):
+    if launch_arg_is_true("relocalization").evaluate(context):
+        pcd = LaunchConfiguration("prior_pcd_file").perform(context)
+        if not os.path.isfile(pcd):
+            raise RuntimeError(f"Relocalization requires an existing prior PCD file: {pcd!r}")
+        with open(pcd, "rb") as file:
+            if file.read(64).startswith(b"version https://git-lfs.github.com/spec/v1"):
+                raise RuntimeError(f"Relocalization PCD is a Git LFS pointer: {pcd}")
+        return []
+
+    for axis in ("x", "y", "yaw"):
+        value = LaunchConfiguration(f"initial_map_{axis}").perform(context)
+        try:
+            valid = math.isfinite(float(value))
+        except ValueError:
+            valid = False
+        if not valid:
+            raise RuntimeError(
+                "Set initial_map_x, initial_map_y and initial_map_yaw to the known "
+                "starting pose of base_footprint in map before activating navigation"
+            )
+    return []
+
+
 def generate_launch_description():
     # Get the launch directory
     bringup_dir = get_package_share_directory("pb2025_nav_bringup")
 
-    slam = LaunchConfiguration("slam")
+    relocalization = LaunchConfiguration("relocalization")
     namespace = LaunchConfiguration("namespace")
     map_yaml_file = LaunchConfiguration("map")
     use_sim_time = LaunchConfiguration("use_sim_time")
@@ -71,9 +110,6 @@ def generate_launch_description():
         "map", description="Full path to map yaml file to load"
     )
 
-    declare_slam_cmd = DeclareLaunchArgument(
-        "slam", default_value="False", description="Whether run a SLAM"
-    )
     declare_use_sim_time_cmd = DeclareLaunchArgument(
         "use_sim_time",
         default_value="false",
@@ -88,7 +124,7 @@ def generate_launch_description():
 
     declare_params_file_cmd = DeclareLaunchArgument(
         "params_file",
-        default_value=os.path.join(bringup_dir, "params", "nav2_params.yaml"),
+        default_value=os.path.join(bringup_dir, "config", "reality", "nav2_params.yaml"),
         description="Full path to the ROS2 parameters file to use for all launched nodes",
     )
 
@@ -120,23 +156,20 @@ def generate_launch_description():
         "log_level", default_value="info", description="log level"
     )
 
-    start_point_lio_node = Node(
-        package="point_lio",
-        executable="pointlio_mapping",
-        name="point_lio",
+    start_small_point_lio_node = Node(
+        package="small_point_lio",
+        executable="small_point_lio_node",
+        name="small_point_lio",
         output="screen",
         respawn=use_respawn,
         respawn_delay=2.0,
-        parameters=[
-            configured_params,
-            {"prior_pcd.prior_pcd_map_path": prior_pcd_file},
-        ],
+        parameters=[configured_params, {"use_sim_time": use_sim_time}],
         arguments=["--ros-args", "--log-level", log_level],
         sigterm_timeout='60',
     )
 
     load_nodes = GroupAction(
-        condition=IfCondition(PythonExpression(["not ", use_composition])),
+        condition=launch_arg_is_false("use_composition"),
         actions=[
             Node(
                 package="nav2_map_server",
@@ -163,42 +196,6 @@ def generate_launch_description():
                 ],
             ),
             Node(
-                condition=IfCondition(PythonExpression(["not ", slam])),
-                package="small_gicp_relocalization",
-                executable="small_gicp_relocalization_node",
-                name="small_gicp_relocalization",
-                output="screen",
-                respawn=use_respawn,
-                respawn_delay=2.0,
-                parameters=[configured_params, {"prior_pcd_file": prior_pcd_file}],
-                arguments=["--ros-args", "--log-level", log_level],
-            ),
-            Node(
-                condition=IfCondition(slam),
-                package="tf2_ros",
-                executable="static_transform_publisher",
-                name="static_transform_publisher_map2odom",
-                output="screen",
-                arguments=[
-                    "--x",
-                    "0.0",
-                    "--y",
-                    "0.0",
-                    "--z",
-                    "0.0",
-                    "--roll",
-                    "0.0",
-                    "--pitch",
-                    "0.0",
-                    "--yaw",
-                    "0.0",
-                    "--frame-id",
-                    "map",
-                    "--child-frame-id",
-                    "odom",
-                ],
-            ),
-            Node(
                 package="nav2_lifecycle_manager",
                 executable="lifecycle_manager",
                 name="lifecycle_manager_localization",
@@ -214,7 +211,7 @@ def generate_launch_description():
     )
 
     load_composable_nodes = LoadComposableNodes(
-        condition=IfCondition(use_composition),
+        condition=launch_arg_is_true("use_composition"),
         target_container=container_name_full,
         composable_node_descriptions=[
             ComposableNode(
@@ -222,12 +219,6 @@ def generate_launch_description():
                 plugin="nav2_map_server::MapServer",
                 name="map_server",
                 parameters=[configured_params],
-            ),
-            ComposableNode(
-                package="small_gicp_relocalization",
-                plugin="small_gicp_relocalization::SmallGicpRelocalizationNode",
-                name="small_gicp_relocalization",
-                parameters=[configured_params, {"prior_pcd_file": prior_pcd_file}],
             ),
             ComposableNode(
                 package="nav2_lifecycle_manager",
@@ -244,6 +235,30 @@ def generate_launch_description():
         ],
     )
 
+    start_relocalization = Node(
+        condition=launch_arg_is_true("relocalization"),
+        package="small_gicp_relocalization",
+        executable="small_gicp_relocalization_node",
+        name="small_gicp_relocalization",
+        output="screen",
+        parameters=[configured_params, {"prior_pcd_file": prior_pcd_file}],
+        arguments=["--ros-args", "--log-level", log_level],
+    )
+    start_static_localization = Node(
+        condition=launch_arg_is_false("relocalization"),
+        package="tf2_ros",
+        executable="static_transform_publisher",
+        name="static_transform_publisher_map2odom",
+        parameters=[{"use_sim_time": use_sim_time}],
+        arguments=[
+            "--x", LaunchConfiguration("initial_map_x"),
+            "--y", LaunchConfiguration("initial_map_y"),
+            "--z", "0.0", "--roll", "0.0", "--pitch", "0.0",
+            "--yaw", LaunchConfiguration("initial_map_yaw"),
+            "--frame-id", "map", "--child-frame-id", "odom",
+        ],
+    )
+
     # Create the launch description and populate
     ld = LaunchDescription()
 
@@ -253,7 +268,9 @@ def generate_launch_description():
 
     # Declare the launch options
     ld.add_action(declare_namespace_cmd)
-    ld.add_action(declare_slam_cmd)
+    ld.add_action(DeclareLaunchArgument("relocalization", default_value="false"))
+    for axis in ("x", "y", "yaw"):
+        ld.add_action(DeclareLaunchArgument(f"initial_map_{axis}", default_value=""))
     ld.add_action(declare_map_yaml_cmd)
     ld.add_action(declare_use_sim_time_cmd)
     ld.add_action(declare_prior_pcd_file_cmd)
@@ -265,7 +282,10 @@ def generate_launch_description():
     ld.add_action(declare_log_level_cmd)
 
     # Add the actions to launch all of the localiztion nodes
-    ld.add_action(start_point_lio_node)
+    ld.add_action(OpaqueFunction(function=validate_localization))
+    ld.add_action(start_small_point_lio_node)
+    ld.add_action(start_relocalization)
+    ld.add_action(start_static_localization)
     ld.add_action(load_nodes)
     ld.add_action(load_composable_nodes)
 

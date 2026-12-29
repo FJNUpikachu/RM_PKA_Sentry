@@ -87,7 +87,9 @@ std::shared_ptr<CalculateAttackPoseAction::SharedTf> CalculateAttackPoseAction::
 CalculateAttackPoseAction::CalculateAttackPoseAction(
   const std::string & instance_name, const BT::NodeConfig & conf,
   const BT::RosNodeParams & params)
-: BT::ConditionNode(instance_name, conf), node_(params.nh)
+: BT::ConditionNode(instance_name, conf),
+  node_(params.nh),
+  shared_state_(std::make_shared<PursuitSharedState>())
 {
   shared_tf_ = getSharedTf(node_);
 
@@ -140,8 +142,15 @@ BT::PortsList CalculateAttackPoseAction::providedPorts()
       "Robot base TF frame (auto-falls back to chassis/base_link)"),
     BT::InputPort<double>("transform_tolerance", 0.5, "TF transform timeout (s)"),
     BT::InputPort<bool>("visualize", true, "Publish RViz MarkerArray visualization"),
+    BT::InputPort<std::string>(
+      "fence_half_plane", "",
+      "Optional half-plane fence `x0;y0;nx;ny[;margin]` (normal points to allowed side). "
+      "Attack stand points never cross it. Empty/`none` disables"),
     BT::OutputPort<PoseStamped>(
       "goal", "{attack_pose}", "Computed pursuit PoseStamped sent to Nav2"),
+    BT::OutputPort<PursuitSharedStatePtr>(
+      "pursuit_state", "{pursuit_state}",
+      "Shared pursuit state passed to SearchLastTarget upon target loss"),
   };
 }
 
@@ -243,6 +252,10 @@ CalculateAttackPoseAction::Config CalculateAttackPoseAction::readConfig() const
   std::string ignore_str;
   if (getInput("ignore_ids", ignore_str)) {
     cfg.ignore_ids = parseIgnoreIds(ignore_str);
+  }
+  std::string fence_str;
+  if (getInput("fence_half_plane", fence_str)) {
+    cfg.fence = HalfPlaneFence::parse(fence_str);
   }
 
   cfg.num_sectors = std::max(8, cfg.num_sectors);
@@ -353,6 +366,10 @@ bool CalculateAttackPoseAction::isPointFeasible(
       out_cost = -1;
       return false;
     }
+  }
+  if (!cfg.fence.contains(p)) {
+    out_cost = -1;
+    return false;
   }
   out_cost = queryCost(p, costmap);
   return out_cost >= 0 && out_cost <= cfg.cost_threshold;
@@ -517,6 +534,8 @@ bool CalculateAttackPoseAction::searchTetherFallback(
   proj.x = cfg.anchor_point.x + ux * proj_r;
   proj.y = cfg.anchor_point.y + uy * proj_r;
   proj.z = 0.0;
+  // 半平面围栏：投影点越界时沿法向拉回己方一侧，保证就近在分界线内侧寻找站位
+  proj = cfg.fence.clampInto(proj);
 
   bool found_los = false;
   CandidateEval best_los;
@@ -578,6 +597,7 @@ bool CalculateAttackPoseAction::searchTetherFallback(
     ev.point.x = cfg.anchor_point.x + ux * r;
     ev.point.y = cfg.anchor_point.y + uy * r;
     ev.point.z = 0.0;
+    ev.point = cfg.fence.clampInto(ev.point);
     if (dist2D(ev.point, enemy) < cfg.min_attack_radius) {
       continue;
     }
@@ -609,6 +629,38 @@ PoseStamped CalculateAttackPoseAction::createAttackPose(
   q.setRPY(0.0, 0.0, std::atan2(dy, dx));
   pose.pose.orientation = tf2::toMsg(q);
   return pose;
+}
+
+void CalculateAttackPoseAction::appendFenceMarker(
+  const std::string & frame_id, const Config & cfg, visualization_msgs::msg::MarkerArray & msg)
+{
+  if (!cfg.fence.enabled) {
+    return;
+  }
+  Point center = cfg.use_anchor ? cfg.anchor_point : Point();
+  if (!cfg.use_anchor) {
+    center.x = cfg.fence.x0;
+    center.y = cfg.fence.y0;
+  }
+  Point a, b;
+  cfg.fence.boundarySegment(center, 2.0 * std::max(4.0, cfg.sense_radius), a, b);
+  a.z = b.z = 0.06;
+
+  visualization_msgs::msg::Marker line;
+  line.header.frame_id = frame_id;
+  line.ns = "fence";
+  line.id = 0;
+  line.type = visualization_msgs::msg::Marker::LINE_STRIP;
+  line.action = visualization_msgs::msg::Marker::ADD;
+  line.pose.orientation.w = 1.0;
+  line.scale.x = 0.06;
+  line.color.r = 1.0f;
+  line.color.g = 0.1f;
+  line.color.b = 0.1f;
+  line.color.a = 0.9f;
+  line.points.push_back(a);
+  line.points.push_back(b);
+  msg.markers.push_back(line);
 }
 
 void CalculateAttackPoseAction::publishIdleMarkers(
@@ -659,6 +711,7 @@ void CalculateAttackPoseAction::publishIdleMarkers(
         0.75f, 0.35f, 1.0f, 0.40f));
     }
   }
+  appendFenceMarker(frame_id, cfg, msg);
   marker_pub_->publish(msg);
 }
 
@@ -711,6 +764,7 @@ void CalculateAttackPoseAction::publishActiveMarkers(
         0.85f, 0.3f, 1.0f, 0.55f));
     }
   }
+  appendFenceMarker(frame_id, cfg, msg);
 
   // Enemy sphere
   visualization_msgs::msg::Marker enemy_marker;
@@ -819,10 +873,28 @@ void CalculateAttackPoseAction::publishActiveMarkers(
 
 BT::NodeStatus CalculateAttackPoseAction::tick()
 {
+  const auto now = std::chrono::steady_clock::now();
+  if (has_ticked_once_) {
+    const double tick_gap = std::chrono::duration<double>(now - last_tick_time_).count();
+    if (tick_gap > 0.45) {
+      // Subtree was suspended externally (e.g. Low-HP/Bullet retreat, Death, MatchStageGate):
+      // discard stale pursuit/origin state so no old ghost target is chased on resume.
+      pursuit_active_ = false;
+      has_last_enemy_ = false;
+      has_last_attack_ = false;
+      has_last_lock_robot_pose_ = false;
+      shared_state_->resetAll();
+    }
+  }
+  has_ticked_once_ = true;
+  last_tick_time_ = now;
+  setOutput("pursuit_state", shared_state_);
+
   Config cfg = readConfig();
 
   auto global_costmap = getInput<nav_msgs::msg::OccupancyGrid>("message");
   if (!global_costmap || global_costmap->data.empty()) {
+    shared_state_->pursuit_active = false;
     RCLCPP_WARN_THROTTLE(
       node_->get_logger(), *node_->get_clock(), 3000,
       "CalculateAttackPose: waiting for global_costmap...");
@@ -836,6 +908,7 @@ BT::NodeStatus CalculateAttackPoseAction::tick()
   const bool has_robot_pose = lookupRobotPose(global_frame, cfg.robot_base_frame, robot_pose);
   if (cfg.anchor_is_self) {
     if (!has_robot_pose) {
+      shared_state_->pursuit_active = false;
       RCLCPP_WARN_THROTTLE(
         node_->get_logger(), *node_->get_clock(), 2000,
         "CalculateAttackPose(self-anchor): waiting for robot TF (%s -> %s)",
@@ -846,29 +919,84 @@ BT::NodeStatus CalculateAttackPoseAction::tick()
     cfg.anchor_point.z = 0.0;
   }
 
+  auto publish_idle_if_not_searching = [&]() {
+    if (!shared_state_->pending_search && !shared_state_->search_active) {
+      publishIdleMarkers(global_frame, cfg, viz_was_active_);
+    } else {
+      viz_was_active_ = false;
+    }
+  };
+
+  auto trigger_disengage_search = [&]() {
+    if (pursuit_active_ && has_last_enemy_) {
+      shared_state_->pursuit_active = false;
+      shared_state_->pending_search = true;
+      shared_state_->loss_seq++;
+      shared_state_->loss_trigger_time = now;
+      shared_state_->last_enemy_point = last_valid_enemy_.point;
+      shared_state_->last_enemy_frame = global_frame;
+      if (has_robot_pose) {
+        shared_state_->disengage_robot_pose = robot_pose;
+        shared_state_->disengage_robot_pose.pose.position.z = 0.0;
+        shared_state_->has_disengage_robot_pose = true;
+      } else {
+        shared_state_->has_disengage_robot_pose = false;
+      }
+      if (has_last_lock_robot_pose_) {
+        shared_state_->loss_robot_pose = last_lock_robot_pose_;
+        shared_state_->has_loss_robot_pose = true;
+      } else if (has_robot_pose) {
+        shared_state_->loss_robot_pose = robot_pose;
+        shared_state_->loss_robot_pose.pose.position.z = 0.0;
+        shared_state_->has_loss_robot_pose = true;
+      } else {
+        shared_state_->has_loss_robot_pose = false;
+      }
+    } else {
+      shared_state_->pursuit_active = false;
+    }
+    pursuit_active_ = false;
+    has_last_attack_ = false;
+    has_last_enemy_ = false;
+    has_last_lock_robot_pose_ = false;
+  };
+
   auto tracker_target = getInput<rm_interfaces::msg::Target>("tracker_port");
   if (!tracker_target) {
     pursuit_active_ = false;
     has_last_attack_ = false;
-    publishIdleMarkers(global_frame, cfg, viz_was_active_);
+    shared_state_->pursuit_active = false;
+    publish_idle_if_not_searching();
     return BT::NodeStatus::FAILURE;
   }
 
-  const auto now = std::chrono::steady_clock::now();
   PointStamped active_enemy;
   bool enemy_valid = false;
 
   const bool id_ignored =
     !tracker_target->id.empty() && cfg.ignore_ids.count(tracker_target->id) > 0;
 
+  if (tracker_target->tracking && id_ignored) {
+    // Explicitly exempted target ID (e.g. engineer/outpost/base): disengage without lost-target search
+    pursuit_active_ = false;
+    has_last_attack_ = false;
+    has_last_enemy_ = false;
+    has_last_lock_robot_pose_ = false;
+    shared_state_->pursuit_active = false;
+    if (!shared_state_->search_active) {
+      shared_state_->pending_search = false;
+      shared_state_->has_origin_pose = false;
+      shared_state_->has_loss_robot_pose = false;
+    }
+    publish_idle_if_not_searching();
+    return BT::NodeStatus::FAILURE;
+  }
+
   if (tracker_target->tracking && !id_ignored) {
     PointStamped raw_enemy;
     raw_enemy.header = tracker_target->header;
     raw_enemy.point = tracker_target->position;
     if (transformEnemyPoint(raw_enemy, global_frame, cfg.transform_tolerance, active_enemy)) {
-      last_valid_enemy_ = active_enemy;
-      last_valid_enemy_time_ = now;
-      has_last_enemy_ = true;
       enemy_valid = true;
     }
   } else if (has_last_enemy_ && pursuit_active_ && cfg.lost_timeout_sec > 0.0) {
@@ -881,10 +1009,8 @@ BT::NodeStatus CalculateAttackPoseAction::tick()
   }
 
   if (!enemy_valid) {
-    pursuit_active_ = false;
-    has_last_attack_ = false;
-    has_last_enemy_ = false;
-    publishIdleMarkers(global_frame, cfg, viz_was_active_);
+    trigger_disengage_search();
+    publish_idle_if_not_searching();
     return BT::NodeStatus::FAILURE;
   }
 
@@ -894,15 +1020,27 @@ BT::NodeStatus CalculateAttackPoseAction::tick()
     const double limit =
       pursuit_active_ ? (cfg.sense_radius + cfg.sense_exit_hysteresis) : cfg.sense_radius;
     if (dist_to_anchor > limit) {
-      pursuit_active_ = false;
-      has_last_attack_ = false;
-      publishIdleMarkers(global_frame, cfg, viz_was_active_);
+      trigger_disengage_search();
+      publish_idle_if_not_searching();
       return BT::NodeStatus::FAILURE;
+    }
+  }
+
+  // Record latest valid in-range enemy pose and robot pose at last locked frame
+  if (tracker_target->tracking && !id_ignored) {
+    last_valid_enemy_ = active_enemy;
+    last_valid_enemy_time_ = now;
+    has_last_enemy_ = true;
+    if (has_robot_pose) {
+      last_lock_robot_pose_ = robot_pose;
+      last_lock_robot_pose_.pose.position.z = 0.0;
+      has_last_lock_robot_pose_ = true;
     }
   }
 
   // Ensure robot pose in global_frame is available
   if (!has_robot_pose) {
+    shared_state_->pursuit_active = false;
     RCLCPP_WARN_THROTTLE(
       node_->get_logger(), *node_->get_clock(), 2000,
       "CalculateAttackPose: failed to lookup robot TF (%s -> %s)",
@@ -925,9 +1063,8 @@ BT::NodeStatus CalculateAttackPoseAction::tick()
       node_->get_logger(), *node_->get_clock(), 2000,
       "CalculateAttackPose: no feasible attack point found for enemy (%.2f, %.2f)",
       active_enemy.point.x, active_enemy.point.y);
-    pursuit_active_ = false;
-    has_last_attack_ = false;
-    publishIdleMarkers(global_frame, cfg, viz_was_active_);
+    trigger_disengage_search();
+    publish_idle_if_not_searching();
     return BT::NodeStatus::FAILURE;
   }
 
@@ -948,6 +1085,17 @@ BT::NodeStatus CalculateAttackPoseAction::tick()
       best.has_los = prev_los;
     }
   }
+
+  // Latch pre-pursuit robot pose at the start of an engagement (preserved across mid-search re-locks)
+  if (!shared_state_->has_origin_pose) {
+    shared_state_->origin_pose = robot_pose;
+    shared_state_->origin_pose.pose.position.z = 0.0;
+    shared_state_->has_origin_pose = true;
+  }
+  shared_state_->pursuit_active = true;
+  shared_state_->pending_search = false;
+  shared_state_->last_enemy_point = active_enemy.point;
+  shared_state_->last_enemy_frame = global_frame;
 
   pursuit_active_ = true;
   has_last_attack_ = true;

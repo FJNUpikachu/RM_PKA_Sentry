@@ -70,6 +70,20 @@ int main(int argc, char ** argv)
     std::make_shared<rclcpp::Node>("hold_position_node", sub_node_options));
   params_hold_position.nh = ros_node_handles.back();
 
+  // ★ 新增：为 SearchLastTarget 创建并传入 ROS Node 句柄（追击脱离前往敌方最后坐标扫描并返回）
+  BT::RosNodeParams params_search_last_target;
+  ros_node_handles.push_back(
+    std::make_shared<rclcpp::Node>("search_last_target_node", sub_node_options));
+  params_search_last_target.nh = ros_node_handles.back();
+  params_search_last_target.default_port_value = "navigate_to_pose";
+
+  // ★ 新增：为 PatrolWaypoints 创建并传入 ROS Node 句柄（到达中心控制区后沿绿框航点巡逻）
+  BT::RosNodeParams params_patrol_waypoints;
+  ros_node_handles.push_back(
+    std::make_shared<rclcpp::Node>("patrol_waypoints_node", sub_node_options));
+  params_patrol_waypoints.nh = ros_node_handles.back();
+  params_patrol_waypoints.default_port_value = "navigate_to_pose";
+
 
   // clang-format off
   const std::vector<std::string> msg_update_plugin_libs = {
@@ -90,6 +104,7 @@ int main(int argc, char ** argv)
     "rate_controller",
     "is_game_time",
     "is_dead",  // ★ 新增：判断哨兵是否战亡 (hp <= 0)
+    "is_resupply_needed",  // ★ 新增：RMUL 2027 百分比滞回回补给判定
     "is_status_ok",
     "is_attacked",
     "is_bullet_rest_ok",
@@ -130,6 +145,12 @@ int main(int argc, char ** argv)
   RegisterRosNode(factory, BT::SharedLibrary::getOSName("auto_resurrect"), params_auto_resurrect);
 
   RegisterRosNode(factory, BT::SharedLibrary::getOSName("hold_position"), params_hold_position);
+
+  RegisterRosNode(
+    factory, BT::SharedLibrary::getOSName("search_last_target"), params_search_last_target);
+
+  RegisterRosNode(
+    factory, BT::SharedLibrary::getOSName("patrol_waypoints"), params_patrol_waypoints);
 
   auto tree = factory.createTreeFromFile(bt_xml_path);
 

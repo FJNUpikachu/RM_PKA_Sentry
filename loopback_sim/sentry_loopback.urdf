@@ -1,0 +1,186 @@
+<?xml version="1.0"?>
+<!-- Standalone 3D Sentry URDF for Loopback simulation (zero dependency on deleted pb2025_robot_description/xmacro).
+     Frames align with COD_loopback_sim (base_footprint, front_rplidar_a2), PKA Nav2, and sim_enemy.py virtual gimbal. -->
+<robot name="sentry_loopback">
+
+  <material name="chassis_dark">
+    <color rgba="0.18 0.20 0.24 1.0"/>
+  </material>
+  <material name="armor_accent">
+    <color rgba="0.10 0.55 0.95 1.0"/>
+  </material>
+  <material name="wheel_rubber">
+    <color rgba="0.12 0.12 0.12 1.0"/>
+  </material>
+  <material name="gimbal_silver">
+    <color rgba="0.72 0.76 0.80 1.0"/>
+  </material>
+  <material name="camera_lens">
+    <color rgba="0.10 0.85 0.45 1.0"/>
+  </material>
+  <material name="lidar_black">
+    <color rgba="0.08 0.08 0.10 1.0"/>
+  </material>
+
+  <link name="base_footprint"/>
+
+  <link name="base_link"/>
+  <joint name="base_footprint_to_base_link" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0.0 0.0 0.08" rpy="0 0 0"/>
+  </joint>
+
+  <link name="chassis">
+    <visual>
+      <origin xyz="0 0 0.04" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.46 0.42 0.12"/>
+      </geometry>
+      <material name="chassis_dark"/>
+    </visual>
+    <!-- Front armor indicator plate -->
+    <visual>
+      <origin xyz="0.24 0 0.04" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.02 0.18 0.08"/>
+      </geometry>
+      <material name="armor_accent"/>
+    </visual>
+    <!-- Rear armor indicator plate -->
+    <visual>
+      <origin xyz="-0.24 0 0.04" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.02 0.18 0.08"/>
+      </geometry>
+      <material name="armor_accent"/>
+    </visual>
+  </link>
+  <joint name="base_link_to_chassis" type="fixed">
+    <parent link="base_link"/>
+    <child link="chassis"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+
+  <!-- Four omni wheels (joint names match publish_static_joints.py) -->
+  <link name="front_left_wheel">
+    <visual>
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.076" length="0.045"/></geometry>
+      <material name="wheel_rubber"/>
+    </visual>
+  </link>
+  <joint name="front_left_wheel_joint" type="continuous">
+    <parent link="chassis"/>
+    <child link="front_left_wheel"/>
+    <origin xyz="0.17 0.23 -0.004" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+
+  <link name="front_right_wheel">
+    <visual>
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.076" length="0.045"/></geometry>
+      <material name="wheel_rubber"/>
+    </visual>
+  </link>
+  <joint name="front_right_wheel_joint" type="continuous">
+    <parent link="chassis"/>
+    <child link="front_right_wheel"/>
+    <origin xyz="0.17 -0.23 -0.004" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+
+  <link name="rear_left_wheel">
+    <visual>
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.076" length="0.045"/></geometry>
+      <material name="wheel_rubber"/>
+    </visual>
+  </link>
+  <joint name="rear_left_wheel_joint" type="continuous">
+    <parent link="chassis"/>
+    <child link="rear_left_wheel"/>
+    <origin xyz="-0.17 0.23 -0.004" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+
+  <link name="rear_right_wheel">
+    <visual>
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.076" length="0.045"/></geometry>
+      <material name="wheel_rubber"/>
+    </visual>
+  </link>
+  <joint name="rear_right_wheel_joint" type="continuous">
+    <parent link="chassis"/>
+    <child link="rear_right_wheel"/>
+    <origin xyz="-0.17 -0.23 -0.004" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+
+  <!-- 2D LiDAR frame matching COD_loopback_sim scan_frame_id:=front_rplidar_a2 -->
+  <link name="front_rplidar_a2">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.04" length="0.045"/></geometry>
+      <material name="lidar_black"/>
+    </visual>
+  </link>
+  <joint name="front_rplidar_a2_joint" type="fixed">
+    <parent link="chassis"/>
+    <child link="front_rplidar_a2"/>
+    <origin xyz="0.155 0.0 0.12" rpy="0 0 0"/>
+  </joint>
+
+  <!-- 360-degree rotating gimbal yaw (synced with /sim_gimbal/yaw via publish_static_joints.py) -->
+  <link name="gimbal_yaw">
+    <visual>
+      <origin xyz="0 0 0.06" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.09" length="0.12"/></geometry>
+      <material name="gimbal_silver"/>
+    </visual>
+  </link>
+  <joint name="gimbal_yaw_joint" type="continuous">
+    <parent link="chassis"/>
+    <child link="gimbal_yaw"/>
+    <origin xyz="0.0 0.0 0.11" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+  </joint>
+
+  <!-- Gimbal pitch turret, barrel & industrial camera -->
+  <link name="gimbal_pitch">
+    <visual>
+      <origin xyz="0.02 0 0.0" rpy="0 0 0"/>
+      <geometry><box size="0.18 0.14 0.11"/></geometry>
+      <material name="chassis_dark"/>
+    </visual>
+    <!-- Forward barrel -->
+    <visual>
+      <origin xyz="0.19 0 0.0" rpy="0 1.5708 0"/>
+      <geometry><cylinder radius="0.014" length="0.22"/></geometry>
+      <material name="gimbal_silver"/>
+    </visual>
+  </link>
+  <joint name="gimbal_pitch_joint" type="revolute">
+    <parent link="gimbal_yaw"/>
+    <child link="gimbal_pitch"/>
+    <origin xyz="0.0 0.0 0.15" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-0.6" upper="0.6" effort="10.0" velocity="5.0"/>
+  </joint>
+
+  <link name="front_industrial_camera">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.06 0.05 0.04"/></geometry>
+      <material name="camera_lens"/>
+    </visual>
+  </link>
+  <joint name="front_industrial_camera_joint" type="fixed">
+    <parent link="gimbal_pitch"/>
+    <child link="front_industrial_camera"/>
+    <origin xyz="0.11 0.0 0.045" rpy="0 0 0"/>
+  </joint>
+
+</robot>

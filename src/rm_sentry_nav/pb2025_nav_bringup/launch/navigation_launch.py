@@ -25,6 +25,20 @@ from launch_ros.descriptions import ComposableNode, ParameterFile
 from nav2_common.launch import RewrittenYaml
 
 
+def launch_arg_is_true(name):
+    return IfCondition(
+        PythonExpression(["'", LaunchConfiguration(name), "'.strip().lower() in ('true', '1')"])
+    )
+
+
+def launch_arg_is_false(name):
+    return IfCondition(
+        PythonExpression(
+            ["'", LaunchConfiguration(name), "'.strip().lower() not in ('true', '1')"]
+        )
+    )
+
+
 def generate_launch_description():
     # Get the launch directory
     bringup_dir = get_package_share_directory("pb2025_nav_bringup")
@@ -137,7 +151,7 @@ def generate_launch_description():
     )
 
     load_nodes = GroupAction(
-        condition=IfCondition(PythonExpression(["not ", use_composition])),
+        condition=launch_arg_is_false("use_composition"),
         actions=[
             Node(
                 package="loam_interface",
@@ -266,7 +280,7 @@ def generate_launch_description():
     )
 
     load_composable_nodes = LoadComposableNodes(
-        condition=IfCondition(use_composition),
+        condition=launch_arg_is_true("use_composition"),
         target_container=container_name_full,
         composable_node_descriptions=[
             ComposableNode(

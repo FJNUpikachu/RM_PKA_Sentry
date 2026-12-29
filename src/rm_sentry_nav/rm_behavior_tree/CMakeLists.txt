@@ -120,6 +120,12 @@ ament_auto_add_library(is_dead SHARED
 )
 add_target_dependencies(is_dead)
 
+# ★ 新增：RMUL 2027 百分比滞回回补给判定（低于 20%/5% 回补，恢复至 90% 离开）
+ament_auto_add_library(is_resupply_needed SHARED 
+    plugins/condition/is_resupply_needed.cpp
+)
+add_target_dependencies(is_resupply_needed)
+
 # Actions
 ament_auto_add_library(send_goal SHARED 
     plugins/action/send_goal.cpp
@@ -222,6 +228,17 @@ ament_auto_add_library(calculate_attack_pose SHARED
     plugins/action/calculate_attack_pose.cpp
 )
 add_target_dependencies(calculate_attack_pose)
+
+ament_auto_add_library(search_last_target SHARED 
+    plugins/action/search_last_target.cpp
+)
+add_target_dependencies(search_last_target)
+
+# ★ 新增：先到达入口点再沿巡逻航点闭环巡逻（RMUL 2027 中心控制区绿框巡逻）
+ament_auto_add_library(patrol_waypoints SHARED 
+    plugins/action/patrol_waypoints.cpp
+)
+add_target_dependencies(patrol_waypoints)
 
 ament_auto_add_library(move_around SHARED 
     plugins/action/move_around.cpp

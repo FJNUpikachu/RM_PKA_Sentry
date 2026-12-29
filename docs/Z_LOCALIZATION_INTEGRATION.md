@@ -173,7 +173,7 @@ ros2 bag play "$HOME/zlocal_run01" --clock --topics /livox/lidar /livox/imu
 | `common.input_cloud_in_local_frame` | `false` | 后端会用配对里程计把 `odom` 系点云变回传感器系。 |
 | `common.odom_cloud_sync.max_interval` | 上游缺省 `0.05` 秒 | 从 bag 统计每帧配对误差、缺帧和时间偏差后再设窗口。近似同步只解决配对，无法修正错误的时间基准。 |
 
-Point-LIO 实机参数启用 `publish_odometry_without_downsample`，现有 `loam_interface` 独立接收并转发里程计和点云。开始时可把 `/lidar_odometry` 当候选做离线测量。如果无法稳定取到同一扫描末端位姿，应先在单独适配层按点云时间从同系的高频位姿插值，或使用前端明确输出的扫描末端结果。用急转弯段检验点云回到传感器系后的配准误差，再决定能否接管。 [Point-LIO 发布逻辑](../src/rm_sentry_nav/point_lio/src/laserMapping.cpp) · [后端同步参数](https://github.com/mozihe/z-localization/blob/76e126328b670adc92981d9b4900cc059a6f2343/src/backend/docs/parameters.md)
+Point-LIO 实机参数启用 `publish_odometry_without_downsample`，现有 `loam_interface` 独立接收并转发里程计和点云。开始时可把 `/lidar_odometry` 当候选做离线测量。如果无法稳定取到同一扫描末端位姿，应先在单独适配层按点云时间从同系的高频位姿插值，或使用前端明确输出的扫描末端结果。用急转弯段检验点云回到传感器系后的配准误差，再决定能否接管。 [Point-LIO 发布逻辑](../src/rm_sentry_nav/small_point_lio/src/small_point_lio/small_point_lio.cpp) · [后端同步参数](https://github.com/mozihe/z-localization/blob/76e126328b670adc92981d9b4900cc059a6f2343/src/backend/docs/parameters.md)
 
 ### 后端配置和启动
 
@@ -208,7 +208,7 @@ ros2 launch backend backend.launch.py \
 ros2 bag play "$HOME/zlocal_run01" --clock --topics /lidar_odometry /registered_scan
 ```
 
-实机联调时，保留 `map_server`、Point-LIO、`loam_interface`、`sensor_scan_generation`、地形分析和导航节点。建议在后续实施中用独立联调 launch 或为现有定位启动文件增加明确的后端选择。当前 `localization_launch.py` 的独立进程和组件两条路径都需检查。切换前确认 small_gicp 与 SLAM 分支的静态变换均未发布 `map → odom`，再在导航所在 ROS 域启动后端，并设 `use_sim_time:=false`。不要用 `slam:=true` 作为单纯停用 small_gicp 的开关，该分支会发布静态 `map → odom`。
+实机联调时，保留 `map_server`、Point-LIO、`loam_interface`、`sensor_scan_generation`、地形分析和导航节点。建议在后续实施中用独立联调 launch 或为现有定位启动文件增加明确的后端选择。当前 `localization_launch.py` 的独立进程和组件两条路径都需检查。切换前确认 small_gicp 与现有静态 TF 发布者均未发布 `map → odom`，再在导航所在 ROS 域启动后端，并设 `use_sim_time:=false`。`mapping:=true` 会切换到建图分支，该分支会发布静态 `map → odom`。
 
 ### TF、定位状态和联调命令
 
