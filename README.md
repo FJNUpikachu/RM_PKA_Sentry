@@ -27,9 +27,9 @@ LIBGL_ALWAYS_SOFTWARE=0 GALLIUM_DRIVER=d3d12 MESA_D3D12_DEFAULT_ADAPTER_NAME=NVI
 │   ├── pixi.toml                      # 已配置 linux-64 与 sim-pka 任务
 │   └── nav2_loopback_sim/
 │       ├── launch/pka_loopback_sim_launch.py  # 仅起 map_server + loopback_simulator
-│       └── maps/rmuc_2025.{yaml,pgm}          # RMUC 2025 赛场栅格地图
+│       └── maps/rmuc_2027.{yaml,pgm}          # RMUC 2027 赛场栅格地图（另含 rmul_2027.{yaml,png} 等）
 └── RM_PKA_Sentry/                     # 系统 /opt/ros/humble (Python 3.10) 导航与行为树工作区
-    ├── run_loopback_pursuit.sh        # 一键联合启动 Loopback 仿真 + PKA 导航 + 2027 行为树（默认 --rmuc；加 --rmul 切联盟赛模式）
+    ├── run_loopback.sh                # 一键联合启动 Loopback 仿真 + PKA 导航 + 2027 行为树（默认 --rmuc；加 --rmul 切联盟赛模式）
     ├── loopback_sim/                  # 解耦的 Loopback 导航参数、Launch、RViz 与启动脚本
     │   └── run_pka_loopback_nav.sh    # 单独启动 PKA 导航栈 + RViz2
     └── loopback_BT_sim/               # 2027 行为树仿真测试套件（仅保留 RMUC_2027 与 RMUL_2027）
@@ -73,9 +73,9 @@ cd COD_loopback_sim
    sim = { cmd = "bash -c 'source install/setup.bash && ros2 launch nav2_loopback_sim tb3_loopback_simulation_launch.py \"$@\"' _", depends-on = ["build"] }
    sim-pka = { cmd = "bash -c 'export RMW_IMPLEMENTATION=${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp} && source install/setup.bash && ros2 launch nav2_loopback_sim pka_loopback_sim_launch.py \"$@\"' _", depends-on = ["build"] }
    ```
-2. **拷贝赛场地图至 Loopback 仿真地图目录**（也可启动时直接传绝对路径 `map:=/path/to/rmuc_2025.yaml`）：
+2. **拷贝赛场地图至 Loopback 仿真地图目录**（也可启动时直接传绝对路径 `map:=/path/to/rmuc_2027.yaml`）：
    ```bash
-   cp ~/Sentry_2027/RM_PKA_Sentry/src/rm_sentry_nav/pb2025_nav_bringup/map/simulation/rmuc_2025.{yaml,pgm} \
+   cp ~/Sentry_2027/RM_PKA_Sentry/src/rm_sentry_nav/pb2025_nav_bringup/map/simulation/rmuc_2027.{yaml,pgm} \
       ~/Sentry_2027/COD_loopback_sim/nav2_loopback_sim/maps/
    ```
 3. **准备 PKA 专用启动文件**：在 `COD_loopback_sim/nav2_loopback_sim/launch/` 下放置 `pka_loopback_sim_launch.py`，仅启动 `map_server`、`lifecycle_manager` 与 `loopback_simulator`（参数设置 `base_frame_id:=base_footprint`、`scan_frame_id:=front_rplidar_a2`），把导航控制权完整交给 `RM_PKA_Sentry`。
@@ -122,18 +122,18 @@ colcon build --packages-select rm_interfaces rm_behavior_tree
 
 ```bash
 cd ~/Sentry_2027/RM_PKA_Sentry
-bash run_loopback_pursuit.sh
+bash run_loopback.sh
 ```
 
 - **常用可选参数**：
   ```bash
-  bash run_loopback_pursuit.sh --rmuc           # RMUC 2027 模式（默认：map:=rmuc_2025 + style:=RMUC_2027，前哨存活左路拴绳 / 前哨倒切自由追击）
+  bash run_loopback.sh --rmuc           # RMUC 2027 模式（默认：map:=rmuc_2027 + style:=RMUC_2027，前哨存活左路拴绳 / 前哨倒切自由追击）
   bash run_loopback.sh --rmul           # RMUL 2027 模式（map:=rmul_2027 + style:=RMUL_2027，中心绿框巡逻 + 无补弹 + 低血/复活/虚弱回补至hp>90%且解虚弱 + x<=7.75 围栏追击）
-  bash run_loopback_pursuit.sh --map rmuc_2025 --style RMUC_2027
-  bash run_loopback_pursuit.sh --no-rviz        # 无头模式（不启动 RViz2）
-  bash run_loopback_pursuit.sh --all-logs       # 前台同时滚动 Loopback / NAV / BT 三路日志
-  bash run_loopback_pursuit.sh --quiet          # 仅写日志至 log/loopback_pursuit/latest/
-  bash run_loopback_pursuit.sh --help           # 查看全部参数
+  bash run_loopback.sh --map rmuc_2027 --style RMUC_2027
+  bash run_loopback.sh --no-rviz        # 无头模式（不启动 RViz2）
+  bash run_loopback.sh --all-logs       # 前台同时滚动 Loopback / NAV / BT 三路日志
+  bash run_loopback.sh --quiet          # 仅写日志至 log/loopback_pursuit/latest/
+  bash run_loopback.sh --help           # 查看全部参数
   ```
 - 脚本会自动隔离系统 ROS 2 与 Pixi 环境、按就绪顺序依次拉起三路模块；**按 `Ctrl+C` 或直接关闭 RViz2 窗口**即可自动回收全部进程。
 - 拉起后：
@@ -149,11 +149,11 @@ bash run_loopback_pursuit.sh
 ### 1. 开启 Loopback 仿真（终端 1 — Pixi 环境）
 ```bash
 cd ~/Sentry_2027/COD_loopback_sim
-pixi run sim-pka map:=rmuc_2025
+pixi run sim-pka map:=rmuc_2027
 ```
-- `map:=...` 支持传地图名（如 `rmuc_2025`、`rmul_2025`）、`.yaml` 文件名或绝对路径。
+- `map:=...` 支持传地图名（如 `rmuc_2027`、`rmul_2027`、`rmuc_2025`、`rmul_2025`）、`.yaml` 文件名或绝对路径。
 - 负责启动 `map_server` 与 `loopback_simulator`，对外提供 `/map`、`/clock`、`/scan`、`/odom` 及 TF。
-- 若需单独运行 Loopback 原生自带 TB3 演示，可执行 `pixi run sim map:=rmuc_2025`。
+- 若需单独运行 Loopback 原生自带 TB3 演示，可执行 `pixi run sim map:=rmuc_2027`。
 
 ### 2. 开启 PKA 导航栈与 RViz2（终端 2 — 系统 ROS 2 Humble）
 ```bash
@@ -168,7 +168,7 @@ bash loopback_sim/run_pka_loopback_nav.sh
 
 | 行为树版本 | 对应 XML | 启动指令 | 功能说明 |
 | :--- | :--- | :--- | :--- |
-| **RMUC 2027 融合追击版（默认）** | `RMUC_2027.xml` | `bash loopback_BT_sim/RMUC_2027/run_bt.sh` | **单树按前哨站自动切换**：前哨存活走左路 `(7.2, 4.7)` 固定锚点拴绳追击（失锁 `3.5 m` 拴绳内探查 + `1.5 s` 扫描回左锚）；前哨被毁自动切自由追击（`anchor_pose="self"` 自身动态拴绳 + 失锁赴敌最后坐标扫描 `1.5 s` 返回失锁瞬间自身坐标 + `HoldPosition` 待命）；保留低血/弹回补给、姿态切换与 2027 战亡复活 |
+| **RMUC 2027 融合追击版（默认）** | `RMUC_2027.xml` | `bash loopback_BT_sim/RMUC_2027/run_bt.sh` | **单树按前哨站自动切换（适配 `rmuc_2027` 地图）**：前哨存活走左路 `(3.5, 5.0)` 固定锚点拴绳追击（失锁 `3.5 m` 拴绳内探查 + `1.5 s` 扫描回左锚）；前哨被毁自动切自由追击（`anchor_pose="self"` 自身动态拴绳 + 失锁赴敌最后坐标扫描 `1.5 s` 返回失锁瞬间自身坐标 + `HoldPosition` 待命）；保留低血/弹撤回补给区 `(-2.8, -6.0)`、姿态切换与 2027 战亡复活 |
 | **RMUL 2027 联盟赛版** | `RMUL_2027.xml` | `bash loopback_BT_sim/RMUL_2027/run_bt.sh` | **3V3 联盟赛策略（对齐 RMUL 2027 V1.0.0 规则）**：赛前/赛后始终回原点 `(0, 0)`；开赛直占场地中心控制区 `(4.78, -3.0)` 后沿绿框四角闭环巡逻；**已删除补弹行为**（局内不可增弹），血量 `<20%`、战亡自动复活后（20% 血 + 虚弱）或任意时刻处于虚弱状态（`is_weakened=true`）均强制前往补给点 `(0, 0)`，直至检测到补给区 RFID 解除虚弱且 `hp > 90%`（`>360`）才重新出发；接入中心 `3.0 m` 拴绳追击 + 失锁 `1.5 s` 探查回归，并以 `x <= 7.75` 半平面围栏禁止进入敌方补给区半场 |
 
 - **Windows 宿主机 Groot2 实时监控**：打开 Groot2 → **Monitor** → 地址填 `localhost`，端口填 **`1667`** → Connect。
@@ -217,7 +217,7 @@ bash loopback_BT_sim/RMUL_2027/run_referee.sh
 ### 5. 开启敌车模拟与虚拟云台相机感知控制台（终端 5）
 ```bash
 cd ~/Sentry_2027/RM_PKA_Sentry
-bash loopback_BT_sim/RMUC_2027/run_enemy.sh    # 对应 rmuc_2025 地图与 RMUC_2027.xml
+bash loopback_BT_sim/RMUC_2027/run_enemy.sh    # 对应 rmuc_2027 地图与 RMUC_2027.xml
 bash loopback_BT_sim/RMUL_2027/run_enemy.sh    # 对应 rmul_2027 地图与 RMUL_2027.xml
 ```
 该脚本**默认开启 `camera` 虚拟相机感知模式**（以 20 Hz 运行，模拟 PKA 实车「下位机云台 360° 旋转扫描 + 自瞄发现即锁头」逻辑）：
@@ -228,12 +228,12 @@ bash loopback_BT_sim/RMUL_2027/run_enemy.sh    # 对应 rmul_2027 地图与 RMUL
 #### 控制台常用预设与操控方式
 - **内置预设（在 `ENEMY>` 输入回车）**：
   - `auto_demo`：**一键自动串行演示 6 阶段相机扫描发现、绕墙锁头、掩体失锁与追击场景**；
-  - `near_left`（左路近敌）、`behind_wall`（**新增**：掩体后盲区藏敌 `(8.8, 1.8)`，验证隔墙不穿墙追击）、`patrol_left`（4 航点绕墙巡逻验证锁头跟随与拐角重捕）、`tether_pull`（拉满 3.5 m 拴绳截断）、`corner_los`（障碍侧翼验证 LOS 绕墙）、`out_of_range`（超 6.0 m 警戒距忽略）、`flicker`（间歇丢帧验证 1.0 s 凝视与丢帧容忍）、`ignore_eng`（`id=2` 工程豁免）、`near_center`（中路发现与追击）、`clear`（清除目标恢复扫描）。
+  - `near_left`（左路近敌）、`behind_wall`（掩体后盲区藏敌 `(7.5, 3.5)`，验证隔墙不穿墙追击）、`patrol_left`（6 航点绕墙巡逻验证锁头跟随与拐角重捕）、`tether_pull`（拉满 3.5 m 拴绳截断）、`corner_los`（北远隧道隔墙侧翼验证 LOS 绕墙）、`out_of_range`（超 6.0 m 警戒距忽略）、`flicker`（间歇丢帧验证 1.0 s 凝视与丢帧容忍）、`ignore_eng`（`id=2` 工程豁免）、`near_center`（中路发现与追击）、`clear`（清除目标恢复扫描）。
 - **手动与虚拟相机调参命令**：
   ```text
-  pos 6.0 5.0          # 放置静态敌车到 (6.0, 5.0)
-  pos 5.5 5.0 2        # 放置静态敌车并指定 id="2"
-  walk 9.5 3.4 0.8     # 以 0.8 m/s 平滑移动到 (9.5, 3.4)
+  pos 2.0 5.0          # 放置静态敌车到 (2.0, 5.0)
+  pos 2.5 5.0 2        # 放置静态敌车并指定 id="2"
+  walk 4.0 6.95 0.8    # 以 0.8 m/s 平滑移动到 (4.0, 6.95)
   id 3                 # 修改敌车 ID
   click teleport|walk  # RViz 点击放敌时瞬移（默认）或平滑走过去
   sensor camera|god    # 热切换 [虚拟相机扫描发现模式(默认)] 与 [全知上帝直发模式]

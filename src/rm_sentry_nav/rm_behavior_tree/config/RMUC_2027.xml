@@ -7,10 +7,10 @@
     1. 最高优先级战亡门控：hp <= 0 立即打断导航、锁零速挂起，并按 0x020D/0x0120 规则自动确认免费复活或残局/前哨倒/基地危机时立即买活
     2. 非比赛阶段 (game_progress != 4)：始终导航返回起点 (0, 0)
     3. 比赛中姿态切换：堡垒 RFID -> Attack；交战中 -> Defend；其余 -> Run
-    4. 血量/弹量滞回生存底线：血量 <= 200（或在补给区未回满 400）或弹量 <= 50 立即打断追击撤回补给区 (-1.5, -5.74)
-    5. 状态健康时按前哨站存活状态自动切换两种追击模式：
-       - 前哨站存活 (outpost_hp > 0)：左路固定锚点 (7.2, 4.7) 拴绳追击（6.0m 警戒 / 3.5m 拴绳），
-         失锁后在 3.5m 拴绳内前往敌方最后坐标驻留 1.5s 360° 扫描确认，未重捕返回锚点 (7.2, 4.7)
+    4. 血量/弹量滞回生存底线：血量 <= 200（或在补给区未回满 400）或弹量 <= 50 立即打断追击撤回补给区 (-2.8, -6.0)
+    5. 状态健康时按前哨站存活状态自动切换两种追击模式（已按 rmuc_2027 地图坐标系校准）：
+       - 前哨站存活 (outpost_hp > 0)：左路固定锚点 (3.5, 5.0) 拴绳追击（6.0m 警戒 / 3.5m 拴绳），
+         失锁后在 3.5m 拴绳内前往敌方最后坐标驻留 1.5s 360° 扫描确认，未重捕返回锚点 (3.5, 5.0)
        - 前哨站被毁 (outpost_hp == 0)：切入自由追击模式（anchor_pose="self" 自身动态拴绳 6.0m 警戒 / 3.5m 步进），
          失锁后前往敌方最后坐标驻留 1.5s 扫描确认，未重捕返回失锁瞬间的自身坐标，无敌时原地驻留待命 (HoldPosition)
 -->
@@ -106,14 +106,14 @@
               <WhileDoElse name="OutpostStageSwitch">
                 <IsOutpostOk message="{outpost_hp}"/>
 
-                <!-- 前哨站存活：左路固定锚点 (7.2, 4.7) 拴绳追击 -> 失锁赴敌最后坐标(3.5m 拴绳内+1.5s 扫描) -> 返回左路锚点 -->
+                <!-- 前哨站存活：左路固定锚点 (3.5, 5.0) 拴绳追击 -> 失锁赴敌最后坐标(3.5m 拴绳内+1.5s 扫描) -> 返回左路锚点 -->
                 <ReactiveFallback name="GuardOrPursuit_Left">
                   <ReactiveSequence name="Pursuit_LeftAnchor">
                     <CalculateAttackPose name="CalcAttackPose_Left"
                                          topic_name="calculate_attack_pose"
                                          message="{global_costmap}"
                                          tracker_port="{tracker_target}"
-                                         anchor_pose="7.2;4.7;0; 0;0;0;1"
+                                         anchor_pose="3.5;5.0;0; 0;0;0;1"
                                          sense_radius="6.0"
                                          move_radius="3.5"
                                          attack_radius="2.0"
@@ -142,7 +142,7 @@
                   <SearchLastTarget name="SearchLostEnemy_Left"
                                     pursuit_state="{pursuit_state_left}"
                                     global_costmap="{global_costmap}"
-                                    anchor_pose="7.2;4.7;0; 0;0;0;1"
+                                    anchor_pose="3.5;5.0;0; 0;0;0;1"
                                     move_radius="3.5"
                                     sense_radius="6.0"
                                     cost_threshold="50"
@@ -154,7 +154,7 @@
                                     topic_name="calculate_attack_pose"
                                     visualize="true"/>
                   <SendGoal name="GuardAnchor_Left"
-                            goal_pose="7.2;4.7;0; 0;0;0;1"
+                            goal_pose="3.5;5.0;0; 0;0;0;1"
                             action_name="navigate_to_pose"/>
                 </ReactiveFallback>
 
@@ -214,9 +214,9 @@
                 </ReactiveFallback>
               </WhileDoElse>
 
-              <!-- 4.4 低血/低弹：强制撤退至补给区 (-1.5, -5.74) -->
+              <!-- 4.4 低血/低弹：强制撤退至补给区 (-2.8, -6.0) -->
               <SendGoal name="RetreatToSupply"
-                        goal_pose="-1.5;-5.74;0; 0;0;0;1"
+                        goal_pose="-2.8;-6.0;0; 0;0;0;1"
                         action_name="navigate_to_pose"/>
             </WhileDoElse>
           </ReactiveSequence>

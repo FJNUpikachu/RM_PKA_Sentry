@@ -14,7 +14,7 @@
   2. 在 /sim_enemy/marker 中实时绘制被墙体真实截断的 57° 相机视锥光束（蓝=扫描 / 绿=锁定 / 黄=凝视）
      及敌车可见/遮挡原因标签（LOCKED / HIDDEN:OUT_OF_FOV / HIDDEN:OCCLUDED / HIDDEN:OUT_OF_RANGE）。
   3. 监听 RViz 的 Publish Point (/clicked_point)：鼠标在地图上点哪，敌车就瞬移或平滑走到哪。
-  4. 内置 9 个针对 rmuc_2025 地图校验过的追击与遮挡场景预设 + 一键 auto_demo 自动演示。
+  4. 内置 9 个针对 rmuc_2027 地图校验过的追击与遮挡场景预设 + 一键 auto_demo 自动演示。
 """
 
 import argparse
@@ -38,8 +38,8 @@ from tf2_ros import Buffer, TransformException, TransformListener
 from visualization_msgs.msg import Marker, MarkerArray
 
 
-LEFT_ANCHOR = (7.2, 4.7)
-CENTER_ANCHOR = (2.7, -0.6)
+LEFT_ANCHOR = (3.5, 5.0)
+CENTER_ANCHOR = (1.6, 0.0)
 
 
 def wrap_angle(angle: float) -> float:
@@ -77,84 +77,84 @@ PRESETS = {
         "mode": "clear",
     },
     "near_left": {
-        "desc": "左路开阔近敌 (5.0, 5.2), id=3 -> 云台扫到后锁定并触发多圈选点追击",
+        "desc": "左路开阔近敌 (1.8, 5.2), id=3 -> 云台扫到后锁定并触发多圈选点追击",
         "mode": "static",
-        "x": 5.0,
+        "x": 1.8,
         "y": 5.2,
         "id": "3",
     },
     "behind_wall": {
-        "desc": "掩体后盲区藏敌 (8.8, 1.8), id=3 -> 验证相机视线被墙阻挡不穿墙追击，走出掩体即锁定",
+        "desc": "北梯形高地斜墙后盲区藏敌 (7.5, 3.5), id=3 -> 距左锚 4.27m，验证相机视线被墙阻挡不穿墙追击",
         "mode": "static",
-        "x": 8.8,
-        "y": 1.8,
-        "id": "3",
-    },
-    "corner_los": {
-        "desc": "障碍侧翼遇敌 (10.5, 3.5), id=3 -> 测试多圈水波纹 + LOS 绕墙通视选点",
-        "mode": "static",
-        "x": 10.5,
+        "x": 7.5,
         "y": 3.5,
         "id": "3",
     },
-    "tether_pull": {
-        "desc": "警戒圈内/拴绳拉满 (1.5, 5.5), id=3 -> 距左锚点 5.76m，测试拴绳 3.5m 边界截断",
+    "corner_los": {
+        "desc": "北远隧道口隔墙侧翼遇敌 (5.8, 6.95), id=3 -> 距左锚 3.02m 且锚点处被隔墙遮挡，测试 3.5m 拴绳内绕墙 LOS 选点",
         "mode": "static",
-        "x": 1.5,
-        "y": 5.5,
+        "x": 5.8,
+        "y": 6.95,
         "id": "3",
     },
-    "out_of_range": {
-        "desc": "超警戒距远敌 (13.5, 1.0), id=3 -> 距左锚点 7.3m (>6.0m)，应忽略不追",
+    "tether_pull": {
+        "desc": "警戒圈内/拴绳拉满 (-0.5, 1.0), id=3 -> 距左锚点 5.66m (<=6.0m)，测试拴绳 3.5m 边界截断",
         "mode": "static",
-        "x": 13.5,
+        "x": -0.5,
         "y": 1.0,
         "id": "3",
     },
+    "out_of_range": {
+        "desc": "超警戒距远敌 (1.5, -1.8), id=3 -> 距左锚点 7.09m (>6.0m，且在 8m 相机通视内)，应忽略不追",
+        "mode": "static",
+        "x": 1.5,
+        "y": -1.8,
+        "id": "3",
+    },
     "patrol_left": {
-        "desc": "左路连续机动敌车 (0.8 m/s 沿航点绕墙往返) -> 测试云台持续锁头 + 拐角遮挡失锁重捕",
+        "desc": "左路连续机动敌车 (0.8 m/s 沿北翼与隧道隔墙拐角往返) -> 测试云台持续锁头 + 拐角遮挡失锁重捕",
         "mode": "patrol",
         "waypoints": [
-            (4.5, 5.4),
-            (8.6, 5.4),
-            (8.6, 3.3),
-            (11.0, 3.3),
-            (8.6, 3.3),
-            (8.6, 5.4),
+            (1.2, 5.6),
+            (3.8, 5.8),
+            (4.0, 6.95),
+            (6.2, 6.95),
+            (4.0, 6.95),
+            (3.8, 4.0),
         ],
         "speed": 0.8,
         "id": "3",
     },
     "near_center": {
-        "desc": "中路近敌 (4.8, -0.5), id=4 -> 配合裁判 'outpost 0' 切换前哨倒自由追击模式测跨区追击与失锁返航",
+        "desc": "中路堡垒前近敌 (2.2, -0.5), id=4 -> 配合裁判 'outpost 0' 切换前哨倒自由追击模式测跨区追击与失锁返航",
         "mode": "static",
-        "x": 4.8,
+        "x": 2.2,
         "y": -0.5,
         "id": "4",
     },
     "flicker": {
-        "desc": "间歇丢帧闪烁敌车 (5.2, 5.2) 每 1.0s 失锁 0.4s -> 测试 1.0s 凝视与丢帧容忍",
+        "desc": "间歇丢帧闪烁敌车 (2.0, 4.8) 每 1.0s 失锁 0.4s -> 测试 1.0s 凝视与丢帧容忍",
         "mode": "flicker",
-        "x": 5.2,
-        "y": 5.2,
+        "x": 2.0,
+        "y": 4.8,
         "id": "3",
         "period": 1.0,
         "drop_duration": 0.4,
     },
     "ignore_eng": {
-        "desc": "免追目标 id=2 (工程/重装豁免) 在 (5.5, 5.0) -> 测试 ignore_ids 过滤",
+        "desc": "免追目标 id=2 (工程/重装豁免) 在 (2.5, 5.0) -> 测试 ignore_ids 过滤",
         "mode": "static",
-        "x": 5.5,
+        "x": 2.5,
         "y": 5.0,
         "id": "2",
     },
 }
 
 AUTO_DEMO_STAGES = [
-    ("near_left", 9.0, "阶段 1/6: 左路近敌 (5.0, 5.2)，验证云台扫描发现 -> 锁头 -> 触发追击"),
+    ("near_left", 9.0, "阶段 1/6: 左路近敌 (1.8, 5.2)，验证云台扫描发现 -> 锁头 -> 触发追击"),
     ("patrol_left", 15.0, "阶段 2/6: 连续绕墙机动，验证锁头跟随、无缝抢占与墙角遮挡重捕获"),
-    ("behind_wall", 6.0, "阶段 3/6: 敌车藏入墙后盲区 (8.8, 1.8)，验证视线阻挡失锁不穿墙"),
-    ("tether_pull", 8.0, "阶段 4/6: 敌车转移至 (1.5, 5.5)，验证重新扫描捕获与追击"),
+    ("behind_wall", 6.0, "阶段 3/6: 敌车藏入斜墙后盲区 (7.5, 3.5)，验证视线阻挡失锁不穿墙"),
+    ("tether_pull", 8.0, "阶段 4/6: 敌车转移至 (-0.5, 1.0)，验证重新扫描捕获与 3.5m 拴绳截断"),
     ("flicker", 5.0, "阶段 5/6: 视觉短暂丢帧 (0.4s)，验证云台凝视与 1.0s 容忍不抽搐"),
     ("clear", 6.0, "阶段 6/6: 目标消失，验证 >1.0s 后云台恢复 360° 巡航扫描"),
 ]
@@ -216,7 +216,7 @@ class SimEnemyNode(Node):
         self.mode = "clear"
         self.tracking = False
         self.enemy_id = "3"
-        self.x = 5.0
+        self.x = 1.8
         self.y = 5.2
         self.vx = 0.0
         self.vy = 0.0
@@ -973,8 +973,8 @@ def print_help() -> None:
         print(f"  {name:<14s} - {cfg['desc']}")
     print("  auto_demo      - 一键串行演示 6 个扫描发现/遮挡失锁/追击场景")
     print("敌车操控命令:")
-    print("  pos <x> <y> [id]     - 设置静态敌车位置 (如: pos 6.0 5.0)")
-    print("  walk <x> <y> [speed] - 让敌车平滑移动到新点 (如: walk 9.5 3.4 0.8)")
+    print("  pos <x> <y> [id]     - 设置静态敌车位置 (如: pos 2.0 5.0)")
+    print("  walk <x> <y> [speed] - 让敌车平滑移动到新点 (如: walk 4.0 6.95 0.8)")
     print("  id <str>             - 修改敌车 ID (如: id 2 测试豁免, id 3 正常追击)")
     print("  click teleport|walk  - 切换 RViz Publish Point 点击模式")
     print("虚拟相机感知命令 (默认 camera 模式):")

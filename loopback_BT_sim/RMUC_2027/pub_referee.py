@@ -9,7 +9,7 @@
   - bullet_rest   (rm_interfaces/msg/BulletRest)    [uint16]  >50 弹量充足
   - is_fortress   (rm_interfaces/msg/IsFortress)    [uint8]   ==1 刷到堡垒 RFID -> Attack 姿态
   - is_battling   (rm_interfaces/msg/IsBattling)    [uint8]   ==1 交战中 -> Defend 姿态 (否则 Run)
-  - outpost_hp    (rm_interfaces/msg/OutpostHP)     [uint16]  >0 左路固定锚点 (7.2, 4.7) 拴绳追击, ==0 切自由追击模式
+  - outpost_hp    (rm_interfaces/msg/OutpostHP)     [uint16]  >0 左路固定锚点 (3.5, 5.0) 拴绳追击, ==0 切自由追击模式
   - sentry_info   (rm_interfaces/msg/SentryInfo)    [0x020D]  免费复活/立即复活/复活花费/金币/剩余时间/基地血量等
 
 订阅话题 (1 个，模拟裁判服务器 0x8080 闭环响应):
@@ -68,16 +68,16 @@ def _preset(desc: str, **overrides) -> dict:
 PRESETS = {
     "pregame": _preset("未开赛 -> 回起点 (0, 0)", game_progress=0),
     "attack": _preset(
-        "开赛满血满弹 + 前哨站存活 -> 左路锚点 (7.2, 4.7) 警戒/追击, Run 姿态"
+        "开赛满血满弹 + 前哨站存活 -> 左路锚点 (3.5, 5.0) 警戒/追击, Run 姿态"
     ),
     "battle": _preset(
-        "交战中中血 (320) -> 保持左路 (7.2, 4.7), Defend 姿态",
+        "交战中中血 (320) -> 保持左路 (3.5, 5.0), Defend 姿态",
         current_hp=320,
         bullet_rest=180,
         is_battling=1,
     ),
     "fortress_pose": _preset(
-        "刷到堡垒 RFID -> 左路 (7.2, 4.7), Attack 姿态",
+        "刷到堡垒 RFID -> 左路 (3.5, 5.0), Attack 姿态",
         is_fortress=1,
     ),
     "outpost_down": _preset(
@@ -85,7 +85,7 @@ PRESETS = {
         outpost_hp=0,
     ),
     "low_hp": _preset(
-        "低血量 (150 <= 200) -> 立即打断追击撤回补给区 (-1.5, -5.74)",
+        "低血量 (150 <= 200) -> 立即打断追击撤回补给区 (-2.8, -6.0)",
         current_hp=150,
     ),
     "supplying": _preset(
@@ -94,7 +94,7 @@ PRESETS = {
         is_supply=1,
     ),
     "low_bullet": _preset(
-        "低弹量 (bullet=30 <= 50) -> 立即打断追击撤回补给区 (-1.5, -5.74)",
+        "低弹量 (bullet=30 <= 50) -> 立即打断追击撤回补给区 (-2.8, -6.0)",
         bullet_rest=30,
     ),
     "dead_countdown": _preset(
@@ -330,12 +330,12 @@ class PursuitRefereePublisher(Node):
         bullet_ok = int(s["bullet_rest"]) > 50
         if hp_ok and bullet_ok:
             goal = (
-                "(7.2, 4.7) [前哨存活: 左路固定锚点拴绳追击]"
+                "(3.5, 5.0) [前哨存活: 左路固定锚点拴绳追击]"
                 if int(s["outpost_hp"]) > 0
                 else "[前哨被毁: 自由追击模式(自身动态拴绳/原地待命)]"
             )
         else:
-            goal = "(-1.5, -5.74) [补给区撤退]"
+            goal = "(-2.8, -6.0) [补给区撤退]"
         return f"目标 {goal} | 姿态 {pose}"
 
     def format_state(self) -> str:
@@ -411,7 +411,7 @@ FIELD_ALIASES = {
 
 
 def print_help() -> None:
-    print("\n[RMUC_LEFT_PURSUIT 裁判系统闭环模拟控制台 (含 RM 2027 战亡复活)]")
+    print("\n[RMUC_2027 裁判系统闭环模拟控制台 (含 RM 2027 战亡复活)]")
     print("可用预设场景 (直接输入名称回车):")
     for name, cfg in PRESETS.items():
         print(f"  {name:<22s} - {cfg['desc']}")
@@ -421,7 +421,7 @@ def print_help() -> None:
     print("  gold <金币>    - 修改队伍剩余金币 (0x0208)")
     print("  cost <金币>    - 修改立即复活所需金币 (0x020D)")
     print("  remain <秒>    - 修改比赛剩余时间 (<=120s 触发残局买活)")
-    print("  outpost <血量> - 修改前哨站血量 (0 触发危机买活 & 切中路锚点)")
+    print("  outpost <血量> - 修改前哨站血量 (0 触发危机买活 & 切自由追击模式)")
     print("  base <血量>    - 修改己方基地血量 (<5000 触发基地危机买活)")
     print("  free <0|1>     - 修改是否可确认免费复活 (0x020D bit19)")
     print("  instant <0|1>  - 修改是否可兑换立即复活 (0x020D bit20)")
