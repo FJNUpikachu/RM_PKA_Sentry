@@ -1,9 +1,17 @@
 # Gazebo-only map selector.
 # Nav2 configuration is intentionally not handled by this file or launch file.
 
-active_map: rmuc_2027
+active_map: rmuc_2027_01
 
 maps:
+  rmuc_2027_01:
+    model: rmuc_2027
+    robot_pose:
+      x: 5.0
+      y: 8.0
+      z: 0.23
+      yaw: 0.0
+
   rmuc_2027:
     model: rmuc_2027
     robot_pose:

@@ -11,7 +11,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 COD_DIR="${COD_LOOPBACK_DIR:-$SCRIPT_DIR/../COD_loopback_sim}"
-MAP_NAME="${LOOPBACK_MAP:-rmuc_2027}"
+MAP_NAME="${LOOPBACK_MAP:-rmuc_2027_01}"
 BT_STYLE="${BT_STYLE:-RMUC_2027}"
 SIM_PROFILE="RMUC_2027"
 USE_RVIZ="True"
@@ -26,9 +26,9 @@ usage() {
 一键启动 COD Loopback 仿真 + PKA 导航栈(RViz2) + 2027 行为树。
 
 选项:
-  --rmuc                 启用 RMUC 2027 超级对抗赛模式 (map:=rmuc_2027, style:=RMUC_2027，默认；前哨存活左路拴绳 / 前哨倒切自由追击)
+  --rmuc                 启用 RMUC 2027 超级对抗赛模式 (map:=rmuc_2027_01, style:=RMUC_2027，默认；含双方堡垒，前哨存活左路拴绳 / 前哨倒切自由追击)
   --rmul                 启用 RMUL 2027 联盟赛模式 (map:=rmul_2027, style:=RMUL_2027，中心绿框巡逻 + 无补弹 + 低血/复活/虚弱回补 + x<=7.75 围栏追击)
-  --map <地图名/路径>    指定 COD 仿真地图 (默认: rmuc_2027)
+  --map <地图名/路径>    指定 COD 仿真地图 (默认: rmuc_2027_01；无堡垒版可用 rmuc_2027)
   --style <XML文件名>    指定行为树样式 (默认: RMUC_2027)
   --cod-dir <目录>       指定 COD_loopback_sim 路径 (默认: ../COD_loopback_sim)
   --no-rviz              无头模式，不启动 RViz2 (use_rviz:=False)
@@ -47,7 +47,7 @@ EOF
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --rmuc|--left|--tethered|--free)
-            MAP_NAME="rmuc_2027"
+            MAP_NAME="rmuc_2027_01"
             BT_STYLE="RMUC_2027"
             SIM_PROFILE="RMUC_2027"
             shift

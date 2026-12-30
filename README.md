@@ -27,7 +27,7 @@ LIBGL_ALWAYS_SOFTWARE=0 GALLIUM_DRIVER=d3d12 MESA_D3D12_DEFAULT_ADAPTER_NAME=NVI
 │   ├── pixi.toml                      # 已配置 linux-64 与 sim-pka 任务
 │   └── nav2_loopback_sim/
 │       ├── launch/pka_loopback_sim_launch.py  # 仅起 map_server + loopback_simulator
-│       └── maps/rmuc_2027.{yaml,pgm}          # RMUC 2027 赛场栅格地图（另含 rmul_2027.{yaml,png} 等）
+│       └── maps/rmuc_2027_01.{yaml,pgm}       # RMUC 2027 含双方堡垒栅格图（默认；另保留无堡垒版 rmuc_2027 及 rmul_2027 等）
 └── RM_PKA_Sentry/                     # 系统 /opt/ros/humble (Python 3.10) 导航与行为树工作区
     ├── run_loopback.sh                # 一键联合启动 Loopback 仿真 + PKA 导航 + 2027 行为树（默认 --rmuc；加 --rmul 切联盟赛模式）
     ├── loopback_sim/                  # 解耦的 Loopback 导航参数、Launch、RViz 与启动脚本
@@ -127,9 +127,9 @@ bash run_loopback.sh
 
 - **常用可选参数**：
   ```bash
-  bash run_loopback.sh --rmuc           # RMUC 2027 模式（默认：map:=rmuc_2027 + style:=RMUC_2027，前哨存活左路拴绳 / 前哨倒切自由追击）
+  bash run_loopback.sh --rmuc           # RMUC 2027 模式（默认：map:=rmuc_2027_01 + style:=RMUC_2027，含双方堡垒，前哨存活左路拴绳 / 前哨倒切自由追击）
   bash run_loopback.sh --rmul           # RMUL 2027 模式（map:=rmul_2027 + style:=RMUL_2027，中心绿框巡逻 + 无补弹 + 低血/复活/虚弱回补至hp>90%且解虚弱 + x<=7.75 围栏追击）
-  bash run_loopback.sh --map rmuc_2027 --style RMUC_2027
+  bash run_loopback.sh --map rmuc_2027 --style RMUC_2027   # 如需切回无堡垒版 RMUC 2027 地图
   bash run_loopback.sh --no-rviz        # 无头模式（不启动 RViz2）
   bash run_loopback.sh --all-logs       # 前台同时滚动 Loopback / NAV / BT 三路日志
   bash run_loopback.sh --quiet          # 仅写日志至 log/loopback_pursuit/latest/
@@ -149,11 +149,11 @@ bash run_loopback.sh
 ### 1. 开启 Loopback 仿真（终端 1 — Pixi 环境）
 ```bash
 cd ~/Sentry_2027/COD_loopback_sim
-pixi run sim-pka map:=rmuc_2027
+pixi run sim-pka map:=rmuc_2027_01
 ```
-- `map:=...` 支持传地图名（如 `rmuc_2027`、`rmul_2027`、`rmuc_2025`、`rmul_2025`）、`.yaml` 文件名或绝对路径。
+- `map:=...` 支持传地图名（如 `rmuc_2027_01`、`rmuc_2027`、`rmul_2027`、`rmuc_2025`、`rmul_2025`）、`.yaml` 文件名或绝对路径。
 - 负责启动 `map_server` 与 `loopback_simulator`，对外提供 `/map`、`/clock`、`/scan`、`/odom` 及 TF。
-- 若需单独运行 Loopback 原生自带 TB3 演示，可执行 `pixi run sim map:=rmuc_2027`。
+- 若需单独运行 Loopback 原生自带 TB3 演示，可执行 `pixi run sim map:=rmuc_2027_01`。
 
 ### 2. 开启 PKA 导航栈与 RViz2（终端 2 — 系统 ROS 2 Humble）
 ```bash
@@ -217,7 +217,7 @@ bash loopback_BT_sim/RMUL_2027/run_referee.sh
 ### 5. 开启敌车模拟与虚拟云台相机感知控制台（终端 5）
 ```bash
 cd ~/Sentry_2027/RM_PKA_Sentry
-bash loopback_BT_sim/RMUC_2027/run_enemy.sh    # 对应 rmuc_2027 地图与 RMUC_2027.xml
+bash loopback_BT_sim/RMUC_2027/run_enemy.sh    # 对应 rmuc_2027_01 / rmuc_2027 地图与 RMUC_2027.xml
 bash loopback_BT_sim/RMUL_2027/run_enemy.sh    # 对应 rmul_2027 地图与 RMUL_2027.xml
 ```
 该脚本**默认开启 `camera` 虚拟相机感知模式**（以 20 Hz 运行，模拟 PKA 实车「下位机云台 360° 旋转扫描 + 自瞄发现即锁头」逻辑）：
